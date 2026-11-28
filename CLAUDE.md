@@ -169,7 +169,7 @@ Uses `imgui_stdlib.h` for `std::string`-based input — no buffer size limits or
 
 TabBar supports `reorderable` prop (`ImGuiTabBarFlags_Reorderable`). TabItem supports `closeable` prop (renders close button via `p_open` parameter). Close fires `onBooleanValueChange(id, false)` on the open→closed transition only (tracked via `wasOpen` flag). The tab stays closed C++-side until the element is removed.
 
-**Known issue:** ImGui logs a `SetCursorPos extends window/parent boundaries` warning on first tab bar render. This is cosmetic — no crash, no visual glitch. The warning comes from `SetCursorPos(0, 25.f)` in `TabItem::Render()` positioning content below the tab headers. The same `SetCursorPos` pattern is used throughout the codebase without issue; the tab context triggers it for reasons not yet diagnosed.
+**Headers:** TabBar, TreeNode and CollapsingHeader are `HeaderedWidget`s (ADR 0013 in xframes-core). Each draws in a child window over its box, so ImGui's bar stays within the box's width, and after every style application adds its header's height, measured in the frame it is drawn in, to the style's top padding. A closed tree node or collapsing header is exactly as tall as its header. A TabItem's box is its page, drawn at its Yoga position in the bar; a page whose tab is not selected stays `display: none` across style applications.
 
 ## MapView Widget
 

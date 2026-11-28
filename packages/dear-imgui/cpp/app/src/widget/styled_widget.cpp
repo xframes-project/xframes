@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <optional>
 
 #include "widget/styled_widget.h"
@@ -504,3 +505,68 @@ StyleVarValue StyledWidget::GetCustomStyleVar(const ImGuiStyleVar key) const {
 
     return m_style.value()->GetCustomStyleVar(GetState(), key);
 };
+
+namespace {
+// Yoga resolves the top or bottom edge from the edge itself, then vertical, then all. A layout style
+// sets padding in points only.
+float StylePadding(const YGNodeConstRef node, const YGEdge edge) {
+    for (const auto candidate : {edge, YGEdgeVertical, YGEdgeAll}) {
+        const YGValue value = YGNodeStyleGetPadding(node, candidate);
+        if (value.unit == YGUnitPoint) return value.value;
+    }
+    return 0.0f;
+}
+
+bool IsGiven(const YGValue length) {
+    return length.unit == YGUnitPoint || length.unit == YGUnitPercent;
+}
+}
+
+float HeaderedWidget::ArrowAndLabelWidth(const ImVec2& label) {
+    return ImGui::GetFontSize() + label.x + ImGui::GetStyle().FramePadding.x * 3.0f;
+}
+
+void HeaderedWidget::SetHeader(const Header& header) {
+    if (header == m_header) return;
+    m_header = header;
+    m_styleDirty = true;
+    ApplyStyle();
+    m_view->m_frameScheduler.Invalidate(xframes::FrameReason::Layout);
+}
+
+void HeaderedWidget::OnLayoutStyleApplied() {
+    const YGNodeRef node = m_layoutNode->m_node;
+
+    if (m_header.width > 0.0f && !IsGiven(YGNodeStyleGetWidth(node)) && !IsGiven(YGNodeStyleGetMinWidth(node))) {
+        const YGValue maxWidth = YGNodeStyleGetMaxWidth(node);
+        YGNodeStyleSetMinWidth(node, maxWidth.unit == YGUnitPoint ? std::min(m_header.width, maxWidth.value) : m_header.width);
+    }
+
+    if (m_header.open) {
+        YGNodeStyleSetPadding(node, YGEdgeTop, StylePadding(node, YGEdgeTop) + m_header.height);
+    } else {
+        // Yoga never lays a box out smaller than its padding, and its bounds win over its size,
+        // basis, growth and stretch.
+        YGNodeStyleSetPadding(node, YGEdgeTop, m_header.height);
+        YGNodeStyleSetPadding(node, YGEdgeBottom, 0.0f);
+        YGNodeStyleSetHeight(node, m_header.height);
+        YGNodeStyleSetMinHeight(node, m_header.height);
+        YGNodeStyleSetMaxHeight(node, m_header.height);
+    }
+}
+
+bool HeaderedWidget::BeginBox(XFrames* view) const {
+    const YGNodeRef node = m_layoutNode->m_node;
+    const float width = YGNodeLayoutGetWidth(node);
+    const float height = YGNodeLayoutGetHeight(node);
+
+    if (!(width > 0.0f && height > 0.0f)) {
+        // An item, so that the cursor set for this widget does not extend its window on its own.
+        ImGui::Dummy(ImVec2(0.0f, 0.0f));
+        return false;
+    }
+
+    ImGui::SetCursorPos(view->LayoutPosition(YGNodeLayoutGetLeft(node), YGNodeLayoutGetTop(node)));
+    ImGui::BeginChild("##", ImVec2(width, height), ImGuiChildFlags_None);
+    return true;
+}

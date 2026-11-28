@@ -113,6 +113,10 @@ class Element {
 
         void ApplyStyle();
 
+        // Called after every application of a layout style to the node, so a widget can add the
+        // space it lays out itself, such as a header's, over what the style gives.
+        virtual void OnLayoutStyleApplied() {}
+
         ImRect GetScrollingAwareViewport();
 
         virtual std::optional<ElementStyle> ExtractStyle(const json& elementDef);

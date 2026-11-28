@@ -3,12 +3,14 @@
 #include "widget/tree_node.h"
 #include "widget/styled_widget.h"
 
-TreeNode::TreeNode(XFrames* view, const int id, std::optional<WidgetStyle>& style) : StyledWidget(view, id, style) {
+TreeNode::TreeNode(XFrames* view, const int id, std::optional<WidgetStyle>& style) : HeaderedWidget(view, id, style) {
     m_type = "tree-node";
     m_handlesChildrenWithinRenderMethod = true;
 }
 
 void TreeNode::Init(const json &elementDef) {
+    Element::Init(elementDef);
+
     m_label = elementDef.contains("label") ? elementDef["label"].template get<std::string>() : "";
     m_itemId = elementDef.contains("itemId") ? elementDef["itemId"].template get<std::string>() : "";
     m_selectable = elementDef.contains("selectable") ? elementDef["selectable"].template get<bool>() : false;
@@ -40,9 +42,26 @@ void TreeNode::Init(const json &elementDef) {
 };
 
 void TreeNode::Render(XFrames* view, const std::optional<ImRect>& viewport) {
-    YGNodeStyleSetMargin(m_layoutNode->m_node, YGEdgeBottom, m_view->GetWidgetFontSize(this));
+    bool open;
+
+    if (m_open.has_value()) {
+        open = m_open.value();
+    } else {
+        open = m_localOpen.value_or(false);
+    }
+
+    // ImGui draws an unframed tree node at the top of a window as tall as its label
+    // (TreeNodeBehavior). A leaf shows no children, so it is laid out closed.
+    const ImVec2 label = ImGui::CalcTextSize(m_label.c_str(), nullptr, true);
+    SetHeader({.height = label.y, .width = ArrowAndLabelWidth(label), .open = open && !m_leaf});
 
     ImGui::PushID(m_id);
+
+    if (!BeginBox(view)) {
+        SetChildrenDisplay(view, YGDisplayNone);
+        ImGui::PopID();
+        return;
+    }
 
     // ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanTextWidth | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_NoAutoOpenOnLog;
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_NoAutoOpenOnLog;
@@ -57,14 +76,6 @@ void TreeNode::Render(XFrames* view, const std::optional<ImRect>& viewport) {
 
     if (m_leaf) {
         flags |= ImGuiTreeNodeFlags_Leaf;
-    }
-
-    bool open;
-
-    if (m_open.has_value()) {
-        open = m_open.value();
-    } else {
-        open = m_localOpen.value_or(false);
     }
 
     ImGui::SetNextItemOpen(open, ImGuiCond_Always);
@@ -92,27 +103,15 @@ void TreeNode::Render(XFrames* view, const std::optional<ImRect>& viewport) {
         }
     }
 
+    // The children's positions are in the box, below the header and within its padding.
     if (open && m_leaf == false) {
         SetChildrenDisplay(view, YGDisplayFlex);
-
-        const float left = YGNodeLayoutGetLeft(m_layoutNode->m_node);
-        const float top = YGNodeLayoutGetTop(m_layoutNode->m_node);
-        const float width = YGNodeLayoutGetWidth(m_layoutNode->m_node);
-        const float height = YGNodeLayoutGetHeight(m_layoutNode->m_node);
-
-        ImGui::SetCursorPos(ImVec2(left, top + m_view->GetWidgetFontSize(this))); // account for header
-
-        ImGui::BeginChild("##", ImVec2(width, height), ImGuiChildFlags_None);
-
-        ImGui::SetCursorPos(ImVec2(0, 0));
-
         Widget::HandleChildren(view, viewport);
-
-        ImGui::EndChild();
     } else {
         SetChildrenDisplay(view, YGDisplayNone);
     }
 
+    ImGui::EndChild();
     ImGui::PopID();
 };
 

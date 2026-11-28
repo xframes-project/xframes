@@ -1,6 +1,6 @@
 #include "styled_widget.h"
 
-class CollapsingHeader final : public StyledWidget {
+class CollapsingHeader final : public HeaderedWidget {
 public:
     std::string m_label;
 

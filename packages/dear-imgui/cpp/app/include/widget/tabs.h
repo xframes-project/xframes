@@ -1,6 +1,6 @@
 #include "styled_widget.h"
 
-class TabBar final : public StyledWidget {
+class TabBar final : public HeaderedWidget {
 public:
     bool m_reorderable = false;
 
@@ -25,18 +25,14 @@ public:
     bool HasCustomWidth() override;
 
     bool HasCustomHeight() override;
-
-    void Init(const json& elementDef) override {
-        Element::Init(elementDef);
-
-        YGNodeStyleSetPadding(m_layoutNode->m_node, YGEdgeTop, 25.0f);
-    }
 };
 
 class TabItem final : public StyledWidget {
 public:
     std::string m_label;
     bool m_closeable = false;
+    // Whether the page was shown when the tab was last drawn: only while its tab is selected.
+    bool m_pageShown = true;
 
     static std::unique_ptr<TabItem> makeWidget(const json& widgetDef, std::optional<WidgetStyle> maybeStyle, XFrames* view) {
         auto id = widgetDef["id"].template get<int>();
@@ -54,6 +50,10 @@ public:
     TabItem(XFrames* view, int id, const std::string& label, std::optional<WidgetStyle>& style);
 
     void Render(XFrames* view, const std::optional<ImRect>& viewport) override;
+
+    // A style application resets the node's display, as hovering its tab does. A page that is not
+    // shown stays out of the layout, or the pages after it would move for a frame.
+    void OnLayoutStyleApplied() override;
 
     void Patch(const json& widgetPatchDef, XFrames* view) override;
 

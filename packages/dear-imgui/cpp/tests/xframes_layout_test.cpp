@@ -465,3 +465,289 @@ TEST_F(XFramesQueueTest, ProgressBarIsLaidOutAtTheSizeItIsDrawn) {
         Publish({{0, {1}}, {1, {}}});
     }
 }
+
+// A tree node, a collapsing header and a tab bar draw a header across the top of their box, and a
+// tab item's box is the page of its tab (ADR 0013 in xframes-core). Where Yoga lays out a box is
+// where it is drawn: a button inside is clicked at its laid-out centre.
+class HeaderLayoutTest : public XFramesQueueTest {
+protected:
+    void SetUp() override {
+        XFramesQueueTest::SetUp();
+        g_lastClick = 0;
+        xf->m_onClick = [](int id) { g_lastClick = id; };
+    }
+    YGNodeRef Box(int id) { return ElementAt(id)->m_layoutNode->m_node; }
+    float Width(int id) { return YGNodeLayoutGetWidth(Box(id)); }
+    float Height(int id) { return YGNodeLayoutGetHeight(Box(id)); }
+    float Left(int id) { return YGNodeLayoutGetLeft(Box(id)); }
+    float Top(int id) { return YGNodeLayoutGetTop(Box(id)); }
+    bool Shown(int id) { return YGNodeStyleGetDisplay(Box(id)) != YGDisplayNone; }
+    void Frames(int count = 3) {
+        for (int i = 0; i < count; ++i) { xf->m_frameScheduler.Invalidate(xframes::FrameReason::Imperative); ASSERT_TRUE(xf->Render(900, 700)); }
+    }
+    // The top-left corner of the last box of a path from the root, in the window.
+    ImVec2 Corner(std::initializer_list<int> path) {
+        ImVec2 at(0, 0);
+        for (int id : path) { at.x += Left(id); at.y += Top(id); }
+        return at;
+    }
+    // The centre of the last box of a path from the root, in the window.
+    ImVec2 Centre(std::initializer_list<int> path) {
+        const auto corner = Corner(path);
+        const int last = *(path.end() - 1);
+        return ImVec2(corner.x + Width(last) / 2, corner.y + Height(last) / 2);
+    }
+    // Presses and releases the mouse at a point, and leaves.
+    void Click(ImVec2 at) {
+        auto& io = ImGui::GetIO();
+        io.AddMousePosEvent(at.x, at.y); Frames(1);
+        io.AddMouseButtonEvent(0, true); Frames(1);
+        io.AddMouseButtonEvent(0, false); Frames(1);
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX); Frames();
+    }
+    // The right edge of what the last frame drew in ImGui's colour for a header, such as a selected
+    // tree node's bar or a collapsing header's frame.
+    float HeaderColourRight() {
+        const ImU32 colour = ImGui::GetColorU32(ImGuiCol_Header);
+        float right = -FLT_MAX;
+        for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists) {
+            for (const ImDrawVert& vertex : list->VtxBuffer) {
+                if (vertex.col == colour) right = std::max(right, vertex.pos.x);
+            }
+        }
+        return right;
+    }
+    // The engine's only tab bar, as ImGui keeps it.
+    const ImGuiTabBar* Bar() {
+        ImGuiContext& g = *ImGui::GetCurrentContext();
+        EXPECT_EQ(g.TabBars.GetAliveCount(), 1);
+        return g.TabBars.GetByIndex(0);
+    }
+    // Closed in a row, with nothing else giving it a width, a header kind is as wide as its header.
+    // A width or a minimum width its style gives replaces that floor, and a maximum width in pixels
+    // caps it, as CSS's automatic minimum size; a flex basis does not lower it.
+    void ExpectFloorInARow(const char* kind, json props, ImVec2 header) {
+        const std::vector<std::pair<json, float>> cases = {
+            {json::object(), header.x}, {json{{"width", 30}}, 30.0f}, {json{{"minWidth", 20}}, 20.0f},
+            {json{{"maxWidth", 30}}, 30.0f}, {json{{"flexBasis", 10}}, header.x}};
+        for (const auto& [style, width] : cases) {
+            SCOPED_TRACE(style.dump());
+            props["style"] = style;
+            Publish({{0, {1}}, {1, {4}}, {4, {2, 5}}, {2, {3}}, {3, {}}, {5, {}}}, {
+                Create(4, "node", {{"style", {{"flexDirection", "row"}}}}), Create(2, kind, props),
+                Create(3, "di-button", {{"label", "Inside"}}), Create(5, "unformatted-text", {{"text", "Next"}})});
+            Frames();
+            EXPECT_FALSE(Shown(3)) << "closed";
+            EXPECT_NEAR(Width(2), width, 1.0f);
+            EXPECT_NEAR(Height(2), header.y, 1.0f);
+            EXPECT_GE(Left(5), Left(2) + Width(2) - 0.5f) << "the next sibling starts after it";
+            Publish({{0, {1}}, {1, {}}});
+        }
+    }
+};
+
+// A tree node is drawn as ImGui draws an unframed one. Its header is inside its box: a size its
+// style gives includes the header, and padding insets the children from the header's bottom edge.
+// A style patch keeps the header. Closed, it is exactly as tall as its header whatever its style's
+// height, minimum height or flex growth, and its width still applies. Its bar, drawn when it is
+// selected, stays within the box's width. In a row it has a floor: the frame ImGui gives a tree
+// node spanning its arrow and label.
+TEST_F(HeaderLayoutTest, TreeNodeKeepsItsHeaderInsideItsBox) {
+    ImVec2 header;
+    DrawnByImGui([&] {
+        ImGui::BeginChild("box", ImVec2(600, 100));
+        ImGui::TreeNodeEx("Files", ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanLabelWidth);
+        header = ImGui::GetItemRectSize();
+        ImGui::EndChild();
+    });
+    ASSERT_GT(header.y, 0.0f);
+
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {
+        Create(2, "tree-node", {{"itemId", "files"}, {"label", "Files"}, {"defaultOpen", true},
+            {"style", {{"width", 300}, {"height", 200}, {"padding", {{"left", 20}, {"top", 10}}}}}}),
+        Create(3, "di-button", {{"label", "Inside"}})});
+    Frames();
+    EXPECT_NEAR(Width(2), 300.0f, 0.5f) << "the style's width";
+    EXPECT_NEAR(Height(2), 200.0f, 0.5f) << "the style's height includes the header";
+    EXPECT_NEAR(Left(3), 20.0f, 0.5f) << "padding insets the children";
+    EXPECT_NEAR(Top(3), header.y + 10.0f, 1.0f) << "padding measures from the header's bottom edge";
+    Click(Centre({1, 2, 3}));
+    EXPECT_EQ(g_lastClick, 3) << "the button is drawn where it is laid out";
+
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {Patch(2, {{"style", {{"width", 250}, {"height", 150},
+        {"minHeight", 120}, {"flexGrow", 1}, {"padding", {{"top", 4}}}}}})});
+    Frames();
+    EXPECT_NEAR(Height(2), Height(1), 0.5f) << "open, it grows to fill the root, as its style says";
+    EXPECT_NEAR(Left(3), 0.0f, 0.5f);
+    EXPECT_NEAR(Top(3), header.y + 4.0f, 1.0f) << "a style patch keeps the header";
+    Click(Centre({1, 2, 3}));
+    EXPECT_EQ(g_lastClick, 3);
+
+    // Clicking the header closes it.
+    const auto corner = Corner({1, 2});
+    Click(ImVec2(corner.x + header.x / 2, corner.y + header.y / 2));
+    EXPECT_EQ(g_lastClick, 2);
+    EXPECT_FALSE(Shown(3));
+    EXPECT_NEAR(Height(2), header.y, 1.0f) << "closed, exactly as tall as its header";
+    EXPECT_NEAR(Width(2), 250.0f, 0.5f) << "closed, its width still applies";
+    Click(ImVec2(corner.x + header.x / 2, corner.y + header.y / 2));
+    EXPECT_TRUE(Shown(3));
+    EXPECT_NEAR(Height(2), Height(1), 0.5f) << "open again, its style applies";
+    Publish({{0, {1}}, {1, {}}});
+
+    Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "tree-node", {{"itemId", "files"}, {"label", "Files"},
+        {"selectable", true}, {"selected", true}, {"style", {{"width", 300}}}})});
+    Frames();
+    EXPECT_NEAR(HeaderColourRight(), Corner({1, 2}).x + 300.0f, 1.0f) << "a selected node's bar is drawn across its box and no further";
+    Publish({{0, {1}}, {1, {}}});
+
+    ExpectFloorInARow("tree-node", {{"itemId", "files"}, {"label", "Files"}}, header);
+}
+
+// A collapsing header is drawn as ImGui draws one, framed, and starts closed. Its header is inside
+// its box as a tree node's is, and its frame stays within the box's width: it is drawn no further,
+// and a click on its row past the box's right edge does not toggle it.
+TEST_F(HeaderLayoutTest, CollapsingHeaderKeepsItsHeaderInsideItsBox) {
+    ImVec2 header;
+    DrawnByImGui([&] {
+        ImGui::BeginChild("box", ImVec2(600, 100));
+        ImGui::CollapsingHeader("Network", ImGuiTreeNodeFlags_SpanLabelWidth);
+        header = ImGui::GetItemRectSize();
+        ImGui::EndChild();
+    });
+    ASSERT_GT(header.y, 0.0f);
+
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {
+        Create(2, "collapsing-header", {{"label", "Network"},
+            {"style", {{"width", 300}, {"height", 200}, {"padding", {{"left", 20}, {"top", 10}}}}}}),
+        Create(3, "di-button", {{"label", "Inside"}})});
+    Frames();
+    EXPECT_FALSE(Shown(3)) << "it starts closed";
+    EXPECT_NEAR(Height(2), header.y, 1.0f) << "closed, exactly as tall as its header";
+    EXPECT_NEAR(Width(2), 300.0f, 0.5f) << "closed, its width still applies";
+    const auto corner = Corner({1, 2});
+    EXPECT_NEAR(HeaderColourRight(), corner.x + 300.0f, 1.0f) << "its frame is drawn across its box and no further";
+
+    const ImVec2 onHeader(corner.x + 10, corner.y + header.y / 2);
+    Click(onHeader);
+    ASSERT_TRUE(Shown(3)) << "clicking the header opens it";
+    EXPECT_NEAR(Height(2), 200.0f, 0.5f) << "the style's height includes the header";
+    EXPECT_NEAR(Left(3), 20.0f, 0.5f) << "padding insets the children";
+    EXPECT_NEAR(Top(3), header.y + 10.0f, 1.0f) << "padding measures from the header's bottom edge";
+    Click(Centre({1, 2, 3}));
+    EXPECT_EQ(g_lastClick, 3) << "the button is drawn where it is laid out";
+    Click(ImVec2(corner.x + 300 + 40, corner.y + header.y / 2));
+    EXPECT_TRUE(Shown(3)) << "past the box, its row is not its header";
+
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {Patch(2, {{"style", {{"width", 250}, {"height", 150},
+        {"minHeight", 120}, {"flexGrow", 1}, {"padding", {{"top", 4}}}}}})});
+    Frames();
+    EXPECT_NEAR(Height(2), Height(1), 0.5f) << "open, it grows to fill the root, as its style says";
+    EXPECT_NEAR(Top(3), header.y + 4.0f, 1.0f) << "a style patch keeps the header";
+    Click(onHeader);
+    EXPECT_FALSE(Shown(3));
+    EXPECT_NEAR(Height(2), header.y, 1.0f) << "closed, whatever its height, minimum height or growth";
+    EXPECT_NEAR(Width(2), 250.0f, 0.5f);
+    Publish({{0, {1}}, {1, {}}});
+
+    ExpectFloorInARow("collapsing-header", {{"label", "Network"}}, header);
+}
+
+// A tab bar's header is the bar ImGui draws its tabs in. It fills the top of the box across its
+// width, padding or not, and a size its style gives includes it; padding insets the selected tab's
+// page from the header's bottom edge. The header is kept on a style patch and on a hover change.
+TEST_F(HeaderLayoutTest, TabBarKeepsItsHeaderInsideItsBox) {
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {4}}, {4, {}}}, {
+        Create(2, "tab-bar", {{"style", {{"width", 400}, {"height", 300}, {"padding", {{"left", 15}, {"top", 8}}}}}}),
+        Create(3, "tab-item", {{"label", "One"}}), Create(4, "di-button", {{"label", "Inside"}})});
+    Frames();
+    const ImGuiTabBar* bar = Bar();
+    const float header = bar->BarRect.GetHeight();
+    ASSERT_GT(header, 0.0f);
+    const auto corner = Corner({1, 2});
+    EXPECT_NEAR(bar->BarRect.Min.x, corner.x, 0.5f) << "the header starts at the box's corner";
+    EXPECT_NEAR(bar->BarRect.Min.y, corner.y, 0.5f);
+    EXPECT_NEAR(bar->BarRect.GetWidth(), 400.0f, 0.5f) << "and spans the box's width";
+    EXPECT_NEAR(Width(2), 400.0f, 0.5f) << "the style's width";
+    EXPECT_NEAR(Height(2), 300.0f, 0.5f) << "the style's height includes the header";
+    EXPECT_NEAR(Left(3), 15.0f, 0.5f) << "padding insets the page";
+    EXPECT_NEAR(Top(3), header + 8.0f, 1.0f) << "padding measures from the header's bottom edge";
+    Click(Centre({1, 2, 3, 4}));
+    EXPECT_EQ(g_lastClick, 4) << "the button is drawn where it is laid out";
+
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {4}}, {4, {}}}, {
+        Patch(2, {{"style", {{"width", 350}, {"height", 250}, {"padding", {{"top", 4}}}}}})});
+    Frames();
+    EXPECT_NEAR(Height(2), 250.0f, 0.5f);
+    EXPECT_NEAR(Left(3), 0.0f, 0.5f);
+    EXPECT_NEAR(Top(3), header + 4.0f, 1.0f) << "a style patch keeps the header";
+
+    // Below the page, the pointer is over the bar's own box.
+    ImGui::GetIO().AddMousePosEvent(corner.x + 200, corner.y + 200);
+    Frames();
+    ASSERT_TRUE(ElementAt(2)->m_isHovered);
+    EXPECT_NEAR(Top(3), header + 4.0f, 1.0f) << "a hover change keeps the header";
+    ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    Frames();
+    EXPECT_NEAR(Top(3), header + 4.0f, 1.0f);
+}
+
+// A tab item's box is its page: its style lays the page out in the bar, below the header, and its
+// margin insets the page within the bar. The page is drawn where it is laid out.
+TEST_F(HeaderLayoutTest, TabItemIsItsPageLaidOutInTheBar) {
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {4}}, {4, {}}}, {
+        Create(2, "tab-bar", {{"style", {{"width", 400}, {"height", 300}}}}),
+        Create(3, "tab-item", {{"label", "One"},
+            {"style", {{"margin", {{"left", 30}, {"top", 12}}}, {"padding", {{"left", 5}, {"top", 6}}}}}}),
+        Create(4, "di-button", {{"label", "Inside"}})});
+    Frames();
+    const float header = Bar()->BarRect.GetHeight();
+    ASSERT_GT(header, 0.0f);
+    EXPECT_NEAR(Left(3), 30.0f, 0.5f) << "its margin insets the page";
+    EXPECT_NEAR(Top(3), header + 12.0f, 1.0f) << "below the header";
+    EXPECT_NEAR(Left(4), 5.0f, 0.5f) << "its padding insets its children";
+    EXPECT_NEAR(Top(4), 6.0f, 0.5f);
+    Click(Centre({1, 2, 3, 4}));
+    EXPECT_EQ(g_lastClick, 4) << "the button is drawn where it is laid out";
+
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {4}}, {4, {}}}, {
+        Patch(3, {{"style", {{"height", 100}, {"margin", {{"top", 40}}}}}})});
+    Frames();
+    EXPECT_NEAR(Top(3), header + 40.0f, 1.0f);
+    EXPECT_NEAR(Height(3), 100.0f, 0.5f) << "its style sizes the page";
+    g_lastClick = 0;
+    Click(Centre({1, 2, 3, 4}));
+    EXPECT_EQ(g_lastClick, 4);
+}
+
+// Hovering a tab that is not selected changes its state, which applies its style again. Its page
+// must stay out of the layout, or the selected page after it would be drawn lower for a frame.
+TEST_F(HeaderLayoutTest, HoveringAnUnselectedTabKeepsItsPageOutOfTheLayout) {
+    Publish({{0, {1}}, {1, {2}}, {2, {3, 4}}, {3, {5}}, {4, {6}}, {5, {}}, {6, {}}}, {
+        Create(2, "tab-bar", {{"style", {{"width", 400}, {"height", 300}}}}),
+        Create(3, "tab-item", {{"label", "One"}}), Create(4, "tab-item", {{"label", "Two"}}),
+        Create(5, "di-button", {{"label", "First"}}), Create(6, "di-button", {{"label", "Second"}})});
+    Frames();
+    const ImGuiTabBar* bar = Bar();
+    ASSERT_EQ(bar->Tabs.Size, 2);
+    const auto tabCentre = [&](int index) {
+        const ImGuiTabItem& tab = bar->Tabs[index];
+        return ImVec2(bar->BarRect.Min.x + tab.Offset - bar->ScrollingAnim + tab.Width / 2, bar->BarRect.GetCenter().y);
+    };
+    Click(tabCentre(1));
+    ASSERT_TRUE(Shown(4)) << "the second tab is selected";
+    ASSERT_FALSE(Shown(3));
+    const float top = Top(4);
+
+    auto& io = ImGui::GetIO();
+    for (const ImVec2 at : {tabCentre(0), ImVec2(-FLT_MAX, -FLT_MAX)}) {
+        io.AddMousePosEvent(at.x, at.y);
+        for (int frame = 0; frame < 3; ++frame) {
+            SCOPED_TRACE(frame);
+            Frames(1);
+            EXPECT_FALSE(Shown(3)) << "the first tab's page stays hidden";
+            EXPECT_NEAR(Top(4), top, 0.5f) << "the selected page stays where it is";
+        }
+        EXPECT_EQ(ElementAt(3)->m_isHovered, at.x > 0) << "the first tab's hover changes";
+    }
+}

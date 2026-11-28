@@ -1,6 +1,6 @@
 #include "styled_widget.h"
 
-class TreeNode final : public StyledWidget {
+class TreeNode final : public HeaderedWidget {
 public:
     std::string m_label;
     std::string m_itemId;

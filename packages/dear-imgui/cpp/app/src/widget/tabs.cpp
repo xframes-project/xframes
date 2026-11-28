@@ -1,7 +1,7 @@
 #include "widget/tabs.h"
 #include "xframes.h"
 
-TabBar::TabBar(XFrames* view, const int id, std::optional<WidgetStyle>& style) : StyledWidget(view, id, style) {
+TabBar::TabBar(XFrames* view, const int id, std::optional<WidgetStyle>& style) : HeaderedWidget(view, id, style) {
     m_type = "tab-bar";
     m_handlesChildrenWithinRenderMethod = true;
 }
@@ -15,26 +15,24 @@ bool TabBar::HasCustomHeight() {
 }
 
 void TabBar::Render(XFrames* view, const std::optional<ImRect>& viewport) {
+    // ImGui draws the tabs in a bar one frame tall across the top of the window (BeginTabBarEx).
+    // ImGui shrinks or scrolls the tabs to fit, so the bar sets no floor.
+    SetHeader({.height = ImGui::GetFrameHeight(), .width = 0.0f, .open = true});
+
     ImGui::PushID(m_id);
 
-    const float left = YGNodeLayoutGetLeft(m_layoutNode->m_node);
-    const float top = YGNodeLayoutGetTop(m_layoutNode->m_node);
-    const float width = YGNodeLayoutGetWidth(m_layoutNode->m_node);
-    const float height = YGNodeLayoutGetHeight(m_layoutNode->m_node);
+    if (BeginBox(view)) {
+        ImGuiTabBarFlags flags = ImGuiTabBarFlags_None;
+        if (m_reorderable) flags |= ImGuiTabBarFlags_Reorderable;
 
-    ImGui::SetCursorPos(view->LayoutPosition(left, top));
+        if (ImGui::BeginTabBar("", flags)) {
+            Widget::HandleChildren(view, viewport);
+            ImGui::EndTabBar();
+        }
 
-    ImGui::BeginChild("##", ImVec2(width, height), ImGuiChildFlags_None);
-
-    ImGuiTabBarFlags flags = ImGuiTabBarFlags_None;
-    if (m_reorderable) flags |= ImGuiTabBarFlags_Reorderable;
-
-    if (ImGui::BeginTabBar("", flags)) {
-        Widget::HandleChildren(view, viewport);
-        ImGui::EndTabBar();
+        ImGui::EndChild();
     }
 
-    ImGui::EndChild();
     ImGui::PopID();
 };
 
@@ -70,14 +68,18 @@ void TabItem::Render(XFrames* view, const std::optional<ImRect>& viewport) {
     const ImGuiTabItemFlags flags = m_closeable ? ImGuiTabItemFlags_NoAssumedClosure : ImGuiTabItemFlags_None;
 
     if (ImGui::BeginTabItem(m_label.c_str(), pOpen, flags)) {
+        m_pageShown = true;
         m_layoutNode->SetDisplay(YGDisplayFlex);
 
+        const float left = YGNodeLayoutGetLeft(m_layoutNode->m_node);
+        const float top = YGNodeLayoutGetTop(m_layoutNode->m_node);
         const float width = YGNodeLayoutGetWidth(m_layoutNode->m_node);
         const float height = YGNodeLayoutGetHeight(m_layoutNode->m_node);
 
+        // The page is drawn where it is laid out in the bar, below its header. ImGui fills the
+        // space left for a child of size 0, so an empty page is not drawn.
         if (width > 0 && height > 0) {
-            ImGui::SetCursorPos(ImVec2(0, 25.f));
-            ImGui::Dummy(ImVec2(0, 0));
+            ImGui::SetCursorPos(view->LayoutPosition(left, top));
             ImGui::BeginChild("##", ImVec2(width, height), ImGuiChildFlags_None);
             Widget::HandleChildren(view, viewport);
             ImGui::EndChild();
@@ -85,6 +87,7 @@ void TabItem::Render(XFrames* view, const std::optional<ImRect>& viewport) {
 
         ImGui::EndTabItem();
     } else {
+        m_pageShown = false;
         m_layoutNode->SetDisplay(YGDisplayNone);
     }
 
@@ -93,6 +96,12 @@ void TabItem::Render(XFrames* view, const std::optional<ImRect>& viewport) {
     }
 
     ImGui::PopID();
+};
+
+void TabItem::OnLayoutStyleApplied() {
+    if (!m_pageShown) {
+        m_layoutNode->SetDisplay(YGDisplayNone);
+    }
 };
 
 void TabItem::Patch(const json& widgetPatchDef, XFrames* view) {

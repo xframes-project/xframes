@@ -152,6 +152,7 @@ void Element::ApplyStyle() {
         const auto& parts = GetElementStyleParts(state);
         if (parts) m_layoutNode->ApplyStyle(parts->styleDef);
         else m_layoutNode->ResetStyle();
+        OnLayoutStyleApplied();
 
         m_lastAppliedState = state;
         m_styleDirty = false;
