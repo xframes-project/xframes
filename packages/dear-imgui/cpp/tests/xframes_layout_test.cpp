@@ -495,6 +495,13 @@ protected:
         const int last = *(path.end() - 1);
         return ImVec2(corner.x + Width(last) / 2, corner.y + Height(last) / 2);
     }
+    // A di-window titled `title`, 300 by 200 when it first appears.
+    json Window(const char* title, int id) { return Create(id, "di-window", {{"title", title}, {"width", 300}, {"height", 200}}); }
+    // The centre of a window's child's box, in the window's content region.
+    ImVec2 CentreIn(const ImGuiWindow* window, int id) {
+        const ImVec2 origin = window->ContentRegionRect.Min;
+        return ImVec2(origin.x + Left(id) + Width(id) / 2, origin.y + Top(id) + Height(id) / 2);
+    }
     // Presses and releases the mouse at a point, and leaves.
     void Click(ImVec2 at) {
         auto& io = ImGui::GetIO();
@@ -831,15 +838,12 @@ TEST_F(BoxLayoutTest, ChildIsAsBigAsItsContent) {
 // when the user resizes it. They are drawn there only. A window too small for any content is laid
 // out empty.
 TEST_F(BoxLayoutTest, WindowIsALayoutRoot) {
-    const auto window = [](const char* title, int id) {
-        return Create(id, "di-window", {{"title", title}, {"width", 300}, {"height", 200}});
-    };
     struct Case { const char* name; json style; bool row; };
     for (const auto& c : {Case{"column", json::object(), false}, Case{"row", {{"flexDirection", "row"}}, true}}) {
         SCOPED_TRACE(c.name);
         Publish({{0, {1}}, {1, {2}}, {2, {3, 4, 6}}, {3, {}}, {4, {5}}, {5, {}}, {6, {}}}, {
             Create(2, "node", {{"style", c.style}}), Create(3, "unformatted-text", {{"text", "Above"}}),
-            window("Siblings", 4), Create(5, "di-button", {{"label", "Inside"}}),
+            Window("Siblings", 4), Create(5, "di-button", {{"label", "Inside"}}),
             Create(6, "unformatted-text", {{"text", "Below"}})});
         Frames();
         if (c.row) EXPECT_NEAR(Left(6), Left(3) + Width(3), 0.5f) << "the window takes no space in the row";
@@ -848,7 +852,7 @@ TEST_F(BoxLayoutTest, WindowIsALayoutRoot) {
     }
 
     Publish({{0, {1}}, {1, {2}}, {2, {3, 4}}, {3, {}}, {4, {}}}, {
-        window("Tools", 2), Create(3, "di-button", {{"label", "Inside"}}), Create(4, "node", {{"style", {{"flexGrow", 1}}}})});
+        Window("Tools", 2), Create(3, "di-button", {{"label", "Inside"}}), Create(4, "node", {{"style", {{"flexGrow", 1}}}})});
     Frames();
     ImGuiWindow* tools = ImGui::FindWindowByName("Tools");
     ASSERT_NE(tools, nullptr);
@@ -858,9 +862,8 @@ TEST_F(BoxLayoutTest, WindowIsALayoutRoot) {
         EXPECT_NEAR(Height(2), content.y, 0.5f);
         EXPECT_NEAR(Width(4), content.x, 0.5f) << "a child that fills the window fills its content region";
         EXPECT_NEAR(Top(4) + Height(4), content.y, 0.5f);
-        const ImVec2 origin = tools->ContentRegionRect.Min;
         g_lastClick = 0;
-        Click(ImVec2(origin.x + Left(3) + Width(3) / 2, origin.y + Top(3) + Height(3) / 2));
+        Click(CentreIn(tools, 3));
         EXPECT_EQ(g_lastClick, 3) << "the button is drawn from the content origin, below the title bar";
     };
     EXPECT_NEAR(Left(3), 0.0f, 0.5f);
@@ -871,7 +874,6 @@ TEST_F(BoxLayoutTest, WindowIsALayoutRoot) {
     Frames();
     EXPECT_GT(Width(4), width + 100.0f) << "a resize lays the window out again";
     expectLaidOutInItsContentRegion();
-    // Last, since clicking the surface brings it in front of the window.
     g_lastClick = 0;
     Click(ImVec2(Left(3) + Width(3) / 2, Top(3) + Height(3) / 2));
     EXPECT_EQ(g_lastClick, 0) << "the button is drawn only in the window, not again at its offsets in the parent";
@@ -879,4 +881,30 @@ TEST_F(BoxLayoutTest, WindowIsALayoutRoot) {
     Frames();
     ASSERT_LT(tools->ContentRegionRect.GetHeight(), 0.0f) << "at ImGui's smallest size the title bar and padding leave less than nothing";
     EXPECT_EQ(Height(2), 0.0f) << "an empty content region lays the window out empty";
+}
+
+// A window stays in front of the root's window, which covers the display, so a window it came in
+// front of could not be reached again (ADR 0014 in xframes-core). A click outside the window, on
+// empty space or on a button, leaves it in front, and the button still takes the click.
+TEST_F(BoxLayoutTest, WindowStaysInFrontAfterAClickOutsideIt) {
+    Publish({{0, {1}}, {1, {2, 4}}, {2, {3}}, {3, {}}, {4, {}}}, {
+        Window("Tools", 2), Create(3, "di-button", {{"label", "Inside"}}), Create(4, "di-button", {{"label", "Outside"}})});
+    Frames();
+    const ImGuiWindow* tools = ImGui::FindWindowByName("Tools");
+    ASSERT_NE(tools, nullptr);
+    const ImVec2 button = Centre({1, 4});
+    const ImVec2 empty(tools->Rect().Max.x + 50, tools->Rect().Max.y + 50);
+    ASSERT_FALSE(tools->Rect().Contains(button)) << "the button is not under the window";
+    const auto clickInside = [&] {
+        g_lastClick = 0;
+        Click(CentreIn(tools, 3));
+        return g_lastClick;
+    };
+    ASSERT_EQ(clickInside(), 3);
+    Click(empty);
+    EXPECT_EQ(clickInside(), 3) << "a click on empty space leaves the window in front";
+    g_lastClick = 0;
+    Click(button);
+    EXPECT_EQ(g_lastClick, 4) << "a button outside the window takes the click";
+    EXPECT_EQ(clickInside(), 3) << "and leaves the window in front";
 }
