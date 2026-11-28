@@ -466,10 +466,8 @@ TEST_F(XFramesQueueTest, ProgressBarIsLaidOutAtTheSizeItIsDrawn) {
     }
 }
 
-// A tree node, a collapsing header and a tab bar draw a header across the top of their box, and a
-// tab item's box is the page of its tab (ADR 0013 in xframes-core). Where Yoga lays out a box is
-// where it is drawn: a button inside is clicked at its laid-out centre.
-class HeaderLayoutTest : public XFramesQueueTest {
+// Where Yoga lays out a box is where it is drawn: a button inside is clicked at its laid-out centre.
+class BoxLayoutTest : public XFramesQueueTest {
 protected:
     void SetUp() override {
         XFramesQueueTest::SetUp();
@@ -505,6 +503,17 @@ protected:
         io.AddMouseButtonEvent(0, false); Frames(1);
         io.AddMousePosEvent(-FLT_MAX, -FLT_MAX); Frames();
     }
+    // The windows the last frame opened directly inside the root node's, in the order it opened them.
+    const ImVector<ImGuiWindow*>& WindowsInRoot() {
+        const ImGuiWindow* surface = ImGui::FindWindowByName(WindowName());
+        return surface->DC.ChildWindows[0]->DC.ChildWindows;
+    }
+};
+
+// A tree node, a collapsing header and a tab bar draw a header across the top of their box, and a
+// tab item's box is the page of its tab (ADR 0013 in xframes-core).
+class HeaderLayoutTest : public BoxLayoutTest {
+protected:
     // The right edge of what the last frame drew in ImGui's colour for a header, such as a selected
     // tree node's bar or a collapsing header's frame.
     float HeaderColourRight() {
@@ -750,4 +759,124 @@ TEST_F(HeaderLayoutTest, HoveringAnUnselectedTabKeepsItsPageOutOfTheLayout) {
         }
         EXPECT_EQ(ElementAt(3)->m_isHovered, at.x > 0) << "the first tab's hover changes";
     }
+}
+
+// A child is drawn at its layout box, as a node is (ADR 0014 in xframes-core): its window opens at
+// the box's position and size, and its children are laid out in that box. Its width and height
+// props are not read. A style patch resizes it.
+TEST_F(BoxLayoutTest, ChildIsDrawnAtItsBox) {
+    const auto expectDrawnAt = [&](ImVec2 size) {
+        ASSERT_EQ(WindowsInRoot().Size, 1);
+        const ImGuiWindow* window = WindowsInRoot()[0];
+        const ImVec2 corner = Corner({1, 2});
+        EXPECT_GT(corner.y, 0.0f) << "below the text";
+        EXPECT_NEAR(window->Pos.x, corner.x, 0.5f);
+        EXPECT_NEAR(window->Pos.y, corner.y, 0.5f);
+        EXPECT_NEAR(window->Size.x, size.x, 0.5f);
+        EXPECT_NEAR(window->Size.y, size.y, 0.5f);
+    };
+    Publish({{0, {1}}, {1, {4, 2}}, {4, {}}, {2, {3}}, {3, {}}}, {
+        Create(4, "unformatted-text", {{"text", "Above"}}),
+        Create(2, "child", {{"width", 50}, {"height", 40},
+            {"style", {{"width", 300}, {"height", 120}, {"padding", {{"left", 20}, {"top", 10}}}}}}),
+        Create(3, "di-button", {{"label", "Inside"}})});
+    Frames();
+    expectDrawnAt({300, 120});
+    EXPECT_NEAR(Left(3), 20.0f, 0.5f) << "its padding insets its children";
+    EXPECT_NEAR(Top(3), 10.0f, 0.5f);
+    Click(Centre({1, 2, 3}));
+    EXPECT_EQ(g_lastClick, 3) << "the button is drawn where it is laid out";
+
+    Publish({{0, {1}}, {1, {4, 2}}, {4, {}}, {2, {3}}, {3, {}}},
+        {Patch(2, {{"width", 500}, {"height", 500}, {"style", {{"width", 200}, {"height", 80}}}})});
+    Frames();
+    expectDrawnAt({200, 80});
+    g_lastClick = 0;
+    Click(Centre({1, 2, 3}));
+    EXPECT_EQ(g_lastClick, 3);
+}
+
+// Unstyled, a child is as big as its content and does not scroll. That holds for content measured
+// while it is drawn too, such as a tree node's header. Given a height below its content's, it scrolls.
+TEST_F(BoxLayoutTest, ChildIsAsBigAsItsContent) {
+    const std::vector<std::pair<const char*, json>> contents = {
+        {"di-button", {{"label", "Inside"}}}, {"tree-node", {{"itemId", "files"}, {"label", "Files"}}}};
+    for (const auto& [kind, props] : contents) {
+        SCOPED_TRACE(kind);
+        Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {Create(2, "child"), Create(3, kind, props)});
+        Frames();
+        EXPECT_GT(Height(3), 0.0f) << "the content is measured";
+        EXPECT_NEAR(Height(2), Height(3), 0.5f) << "as tall as its content";
+        ASSERT_EQ(WindowsInRoot().Size, 1);
+        const ImGuiWindow* window = WindowsInRoot()[0];
+        EXPECT_NEAR(window->Size.x, Width(2), 0.5f) << "drawn at its box";
+        EXPECT_NEAR(window->Size.y, Height(2), 0.5f);
+        EXPECT_EQ(window->ScrollMax.x, 0.0f) << "it does not scroll";
+        EXPECT_EQ(window->ScrollMax.y, 0.0f);
+        Publish({{0, {1}}, {1, {}}});
+    }
+
+    Publish({{0, {1}}, {1, {2}}, {2, {3, 4, 5}}, {3, {}}, {4, {}}, {5, {}}}, {
+        Create(2, "child", {{"style", {{"height", 30}}}}), Create(3, "di-button", {{"label", "One"}}),
+        Create(4, "di-button", {{"label", "Two"}}), Create(5, "di-button", {{"label", "Three"}})});
+    Frames();
+    ASSERT_EQ(WindowsInRoot().Size, 1);
+    EXPECT_NEAR(WindowsInRoot()[0]->Size.y, 30.0f, 0.5f);
+    EXPECT_GT(WindowsInRoot()[0]->ScrollMax.y, 0.0f) << "a height below its content's scrolls";
+}
+
+// A window is a layout root (ADR 0014 in xframes-core). Its node is out of its parent's flow, so it
+// moves none of its siblings, in a column or a row. Its children are laid out in its content region,
+// from the content origin, below the title bar, and at the region's size, and are laid out again
+// when the user resizes it. They are drawn there only. A window too small for any content is laid
+// out empty.
+TEST_F(BoxLayoutTest, WindowIsALayoutRoot) {
+    const auto window = [](const char* title, int id) {
+        return Create(id, "di-window", {{"title", title}, {"width", 300}, {"height", 200}});
+    };
+    struct Case { const char* name; json style; bool row; };
+    for (const auto& c : {Case{"column", json::object(), false}, Case{"row", {{"flexDirection", "row"}}, true}}) {
+        SCOPED_TRACE(c.name);
+        Publish({{0, {1}}, {1, {2}}, {2, {3, 4, 6}}, {3, {}}, {4, {5}}, {5, {}}, {6, {}}}, {
+            Create(2, "node", {{"style", c.style}}), Create(3, "unformatted-text", {{"text", "Above"}}),
+            window("Siblings", 4), Create(5, "di-button", {{"label", "Inside"}}),
+            Create(6, "unformatted-text", {{"text", "Below"}})});
+        Frames();
+        if (c.row) EXPECT_NEAR(Left(6), Left(3) + Width(3), 0.5f) << "the window takes no space in the row";
+        else EXPECT_NEAR(Top(6), Top(3) + Height(3), 0.5f) << "the window takes no space in the column";
+        Publish({{0, {1}}, {1, {}}});
+    }
+
+    Publish({{0, {1}}, {1, {2}}, {2, {3, 4}}, {3, {}}, {4, {}}}, {
+        window("Tools", 2), Create(3, "di-button", {{"label", "Inside"}}), Create(4, "node", {{"style", {{"flexGrow", 1}}}})});
+    Frames();
+    ImGuiWindow* tools = ImGui::FindWindowByName("Tools");
+    ASSERT_NE(tools, nullptr);
+    const auto expectLaidOutInItsContentRegion = [&] {
+        const ImVec2 content = tools->ContentRegionRect.GetSize();
+        EXPECT_NEAR(Width(2), content.x, 0.5f) << "the window's node is its content region's size";
+        EXPECT_NEAR(Height(2), content.y, 0.5f);
+        EXPECT_NEAR(Width(4), content.x, 0.5f) << "a child that fills the window fills its content region";
+        EXPECT_NEAR(Top(4) + Height(4), content.y, 0.5f);
+        const ImVec2 origin = tools->ContentRegionRect.Min;
+        g_lastClick = 0;
+        Click(ImVec2(origin.x + Left(3) + Width(3) / 2, origin.y + Top(3) + Height(3) / 2));
+        EXPECT_EQ(g_lastClick, 3) << "the button is drawn from the content origin, below the title bar";
+    };
+    EXPECT_NEAR(Left(3), 0.0f, 0.5f);
+    EXPECT_NEAR(Top(3), 0.0f, 0.5f);
+    expectLaidOutInItsContentRegion();
+    const float width = Width(4);
+    ImGui::SetWindowSize("Tools", ImVec2(420, 260));
+    Frames();
+    EXPECT_GT(Width(4), width + 100.0f) << "a resize lays the window out again";
+    expectLaidOutInItsContentRegion();
+    // Last, since clicking the surface brings it in front of the window.
+    g_lastClick = 0;
+    Click(ImVec2(Left(3) + Width(3) / 2, Top(3) + Height(3) / 2));
+    EXPECT_EQ(g_lastClick, 0) << "the button is drawn only in the window, not again at its offsets in the parent";
+    ImGui::SetWindowSize("Tools", ImVec2(32, 32));
+    Frames();
+    ASSERT_LT(tools->ContentRegionRect.GetHeight(), 0.0f) << "at ImGui's smallest size the title bar and padding leave less than nothing";
+    EXPECT_EQ(Height(2), 0.0f) << "an empty content region lays the window out empty";
 }

@@ -165,6 +165,8 @@ Uses `imgui_stdlib.h` for `std::string`-based input — no buffer size limits or
 
 **Scroll containers:** Set `overflow: "scroll"` on a Node's style. Children must use `flexShrink: 0` with fixed `height` so Yoga doesn't shrink them to fit — when children overflow the viewport, ImGui shows scrollbars automatically. Do **not** call `YGNodeCalculateLayout` a second time during render; it fights the root layout pass and causes flicker.
 
+**Child and window** (ADR 0014 in xframes-core): a `Child` is drawn at its box, as an element is, and reads no `width` or `height` props; an empty side opens at `FLT_MIN`, because ImGui reads 0 as "to the window's edge". A `Window` (`di-window`) is a layout root: its node is out of its parent's flow, its children are placed from its content origin, and after every style application its node is sized to the content region it was last drawn with. A resize is laid out from the next frame.
+
 ## Tab Widget
 
 TabBar supports `reorderable` prop (`ImGuiTabBarFlags_Reorderable`). TabItem supports `closeable` prop (renders close button via `p_open` parameter). Close fires `onBooleanValueChange(id, false)` on the open→closed transition only (tracked via `wasOpen` flag). The tab stays closed C++-side until the element is removed.

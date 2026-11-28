@@ -80,6 +80,8 @@ protected:
         return nullptr;
     }
     Element* ElementAt(int id) { return xf->m_elements.at(id).get(); }
+    // The name of the ImGui window the surface draws in.
+    const char* WindowName() { return xf->m_windowId; }
     auto CopyInternalSubject(int id) { return xf->m_elementInternalOpsSubject.at(id); }
     auto MapProgressCompletion(int id) {
         auto* map = static_cast<MapView*>(ElementAt(id));

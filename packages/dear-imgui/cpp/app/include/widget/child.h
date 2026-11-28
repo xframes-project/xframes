@@ -1,33 +1,19 @@
 #include "styled_widget.h"
 
+// A scrollable region drawn at its layout box, as a node is, with its children laid out in that box
+// (ADR 0014 in xframes-core). Its style sizes it; it has no width or height props.
 class Child final : public StyledWidget {
 public:
     ImGuiChildFlags m_flags = ImGuiChildFlags_None;
     ImGuiWindowFlags m_window_flags = ImGuiWindowFlags_None;
-    float m_width;
-    float m_height;
 
     static std::unique_ptr<Child> makeWidget(const json& widgetDef, std::optional<WidgetStyle> maybeStyle, XFrames* view) {
         auto id = widgetDef["id"].template get<int>();
-        float width = 0;
-        float height = 0;
 
-        if (widgetDef.contains("width") && widgetDef["width"].is_number()) {
-            width = widgetDef["width"].template get<float>();
-        }
-
-        if (widgetDef.contains("height") && widgetDef["height"].is_number()) {
-            height = widgetDef["height"].template get<float>();
-        }
-
-        return std::make_unique<Child>(view, id, width, height, maybeStyle);
-
-        // throw std::invalid_argument("Invalid JSON data");
+        return std::make_unique<Child>(view, id, maybeStyle);
     }
 
-    Child(XFrames* view, int id, float width, float height, std::optional<WidgetStyle>& style);
+    Child(XFrames* view, int id, std::optional<WidgetStyle>& style);
 
     void Render(XFrames* view, const std::optional<ImRect>& viewport) override;
-
-    void Patch(const json& widgetPatchDef, XFrames* view) override;
 };

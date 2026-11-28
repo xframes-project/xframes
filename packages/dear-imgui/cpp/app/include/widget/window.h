@@ -1,5 +1,9 @@
 #include "styled_widget.h"
 
+// An ImGui window inside the native window, placed by ImGui and moved and resized by its user. It is a
+// layout root (ADR 0014 in xframes-core): its node is out of its parent's flow, as a tooltip's is, so
+// it takes no space where it is declared, and its children are laid out in its content region, from
+// the content origin and at the region's size, as the root's children are in the native window.
 class Window final : public StyledWidget {
 public:
     ImGuiWindowFlags m_flags;
@@ -24,4 +28,13 @@ public:
     void Render(XFrames* view, const std::optional<ImRect>& viewport) override;
 
     void Patch(const json& widgetPatchDef, XFrames* view) override;
+
+    // Sizes the node to the content region, over any style, after every style application.
+    void OnLayoutStyleApplied() override;
+
+private:
+    // The content region where the window was last drawn. A change is laid out from the next frame.
+    std::optional<ImVec2> m_contentSize;
+
+    void SetContentSize(const ImVec2& size);
 };
