@@ -139,6 +139,7 @@ void ValidateCommitProps(const std::string& type, const nlohmann::json& props, b
             const auto& sliderType = props["sliderType"];
             Check(sliderType == "default" || sliderType == "angle", "sliderType");
         }
+        GuardedInt(props, "decimalDigits", 0, 9);
     }
     if (type.starts_with("plot-")) {
         for (auto key : {"axisAutoFit", "showLegend", "normalize"}) if (props.contains(key)) Check(props[key].is_boolean(), key);

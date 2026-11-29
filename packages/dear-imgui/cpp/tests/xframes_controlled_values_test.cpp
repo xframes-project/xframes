@@ -416,7 +416,10 @@ protected:
     }
     // Presses and releases the mouse on the slider at one end of its frame, where ImGui draws it:
     // a press sets the value under the pointer, the minimum at the left end, the maximum at the right.
-    void ClickEnd(bool right) {
+    void ClickEnd(bool right) { ClickAt(right ? 1.0f : 0.0f); }
+    // Presses and releases the mouse at a fraction of the way along the slider's frame, 2 px inside
+    // either end.
+    void ClickAt(float fraction) {
         ImVec2 at(0, 0);
         for (int id : {1, 2}) {
             at.x += YGNodeLayoutGetLeft(ElementAt(id)->m_layoutNode->m_node);
@@ -424,7 +427,7 @@ protected:
         }
         const float width = YGNodeLayoutGetWidth(ElementAt(2)->m_layoutNode->m_node);
         auto& io = ImGui::GetIO();
-        io.AddMousePosEvent(right ? at.x + width - 2 : at.x + 2, at.y + ImGui::GetFrameHeight() / 2); Frames(1);
+        io.AddMousePosEvent(at.x + 2 + (width - 4) * fraction, at.y + ImGui::GetFrameHeight() / 2); Frames(1);
         io.AddMouseButtonEvent(0, true); Frames(1);
         io.AddMouseButtonEvent(0, false); Frames(1);
         io.AddMousePosEvent(-FLT_MAX, -FLT_MAX); Frames();
@@ -491,6 +494,60 @@ TEST_F(SliderFrameTest, SliderValueWithoutEventsAppliedIsAProperty) {
     ASSERT_EQ(xf->ApplyCommit(Wire({{0, {1}}, {1, {}}}).dump()).status, "applied");
     Commit({Create(2, "slider", {{"defaultValue", 4}})}, std::nullopt);
     EXPECT_FLOAT_EQ(Bar()->m_value, 4.0f);
+}
+
+// decimalDigits is a slider's precision (#67 in xframes-core): ImGui rounds a moved value to the
+// format it draws with, so a slider from 0 to 1 with no digits produces only 0 or 1, and with two
+// digits a value between them in hundredths. A patch changes the digits.
+TEST_F(SliderFrameTest, DecimalDigitsAreTheSlidersPrecision) {
+    Commit({Create(2, "slider", {{"min", 0}, {"max", 1}, {"value", 0}})}, std::nullopt);
+    Frames();
+    ClickAt(0.7f);
+    ASSERT_EQ(g_slidValues.size(), 1u);
+    EXPECT_FLOAT_EQ(g_slidValues[0], 1.0f) << "with no digits the value is a whole number";
+
+    Commit({Patch(2, {{"decimalDigits", 2}, {"value", 0}})}, std::nullopt);
+    EXPECT_EQ(Bar()->m_decimalDigits, 2);
+    Frames();
+    ClickAt(0.7f);
+    ASSERT_EQ(g_slidValues.size(), 2u);
+    const float value = g_slidValues[1];
+    EXPECT_GT(value, 0.0f);
+    EXPECT_LT(value, 1.0f);
+    EXPECT_NEAR(value * 100.0f, std::round(value * 100.0f), 1e-3f) << value << " is in hundredths";
+
+    Commit({Patch(2, {{"decimalDigits", 0}})}, std::nullopt);
+    EXPECT_EQ(Bar()->m_decimalDigits, 0) << "a patch sets the digits back";
+}
+
+// A slider is created with its digits, for either type; without them it has none.
+TEST_F(SliderFrameTest, SliderIsCreatedWithItsDecimalDigits) {
+    Commit({Create(2, "slider", {{"sliderType", "angle"}, {"decimalDigits", 3}})}, std::nullopt);
+    EXPECT_EQ(Bar()->m_decimalDigits, 3);
+    ASSERT_EQ(xf->ApplyCommit(Wire({{0, {1}}, {1, {}}}).dump()).status, "applied");
+    Commit({Create(2, "slider", {{"max", 1}})}, std::nullopt);
+    EXPECT_EQ(Bar()->m_decimalDigits, 0);
+}
+
+// A slider's digits are a whole number from 0 to 9, created or patched.
+TEST_F(XFramesQueueTest, SliderDecimalDigitsAreAWholeNumberFromZeroToNine) {
+    const auto create = [&](json digits) {
+        return xf->ApplyCommit(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "slider", {{"decimalDigits", digits}})}).dump()).status;
+    };
+    for (const json bad : {json(-1), json(10), json(1.5), json("2")}) {
+        SCOPED_TRACE(bad.dump());
+        EXPECT_EQ(create(bad), "rejected");
+    }
+    for (int digits = 0; digits <= 9; ++digits) {
+        SCOPED_TRACE(digits);
+        EXPECT_EQ(create(digits), "applied");
+        ASSERT_EQ(xf->ApplyCommit(Wire({{0, {1}}, {1, {}}}).dump()).status, "applied");
+    }
+    ASSERT_EQ(create(2), "applied");
+    for (const json bad : {json(-1), json(10), json(1.5), json("2")}) {
+        SCOPED_TRACE(bad.dump());
+        EXPECT_EQ(xf->ApplyCommit(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Patch(2, {{"decimalDigits", bad}})}).dump()).status, "rejected");
+    }
 }
 
 // A slider's value and default value are numbers, and its type is default or angle.

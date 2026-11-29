@@ -2,8 +2,9 @@
 
 class Slider final : public StyledWidget {
     protected:
-        Slider(XFrames* view, const int id, const float defaultValue, const float min, const float max, const std::string& sliderType, std::optional<WidgetStyle>& style) : StyledWidget(view, id, style) {
+        Slider(XFrames* view, const int id, const float defaultValue, const float min, const float max, const std::string& sliderType, const int decimalDigits, std::optional<WidgetStyle>& style) : StyledWidget(view, id, style) {
             m_type = "slider";
+            m_decimalDigits = decimalDigits;
             m_isAngle = (sliderType == "angle");
             m_value = defaultValue;
             m_min = min;
@@ -19,6 +20,9 @@ class Slider final : public StyledWidget {
         float m_value;
         float m_min;
         float m_max;
+        // Digits after the decimal point, 0 to 9, which are also the slider's precision: ImGui rounds
+        // a moved value to the format it draws with.
+        int m_decimalDigits;
 
         static std::unique_ptr<Slider> makeWidget(const json& widgetDef, std::optional<WidgetStyle> maybeStyle, XFrames* view) {
             const auto id = widgetDef["id"].template get<int>();
@@ -28,14 +32,15 @@ class Slider final : public StyledWidget {
             const auto min = widgetDef.contains("min") && widgetDef["min"].is_number() ? widgetDef["min"].template get<float>() : 0.0f;
             const auto max = widgetDef.contains("max") && widgetDef["max"].is_number() ? widgetDef["max"].template get<float>() : 10.0f;
             const auto sliderType = widgetDef.contains("sliderType") && widgetDef["sliderType"].is_string() ? widgetDef["sliderType"].template get<std::string>() : "default";
+            const auto decimalDigits = widgetDef.contains("decimalDigits") && widgetDef["decimalDigits"].is_number_integer() ? widgetDef["decimalDigits"].template get<int>() : 0;
 
-            return makeWidget(view, id, initialValue, min, max, sliderType, maybeStyle);
+            return makeWidget(view, id, initialValue, min, max, sliderType, decimalDigits, maybeStyle);
 
             // throw std::invalid_argument("Invalid JSON data");
         }
 
-        static std::unique_ptr<Slider> makeWidget(XFrames* view, const int id, const float defaultValue, const float min, const float max, const std::string& sliderType, std::optional<WidgetStyle>& style) {
-            Slider instance(view, id, defaultValue, min, max, sliderType, style);
+        static std::unique_ptr<Slider> makeWidget(XFrames* view, const int id, const float defaultValue, const float min, const float max, const std::string& sliderType, const int decimalDigits, std::optional<WidgetStyle>& style) {
+            Slider instance(view, id, defaultValue, min, max, sliderType, decimalDigits, style);
             return std::make_unique<Slider>(std::move(instance));
         }
 

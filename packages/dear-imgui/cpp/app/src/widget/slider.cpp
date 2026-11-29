@@ -6,11 +6,11 @@
 void Slider::Render(XFrames* view, const std::optional<ImRect>& viewport) {
     ImGui::PushID(m_id);
     if (m_isAngle) {
-        if (ImGui::SliderAngle("", &m_value, -360.0f, 360.0f, "%.0f")) {
+        if (ImGui::SliderAngle("", &m_value, -360.0f, 360.0f, view->m_floatFormatChars[m_decimalDigits].get())) {
             view->m_onNumericValueChange(m_id, m_value);
         }
     } else {
-        if (ImGui::SliderFloat("", &m_value, m_min, m_max, "%.0f")) {
+        if (ImGui::SliderFloat("", &m_value, m_min, m_max, view->m_floatFormatChars[m_decimalDigits].get())) {
             view->m_onNumericValueChange(m_id, m_value);
         }
     }
@@ -49,5 +49,8 @@ void Slider::Patch(const json& widgetPatchDef, XFrames* view) {
     }
     if (widgetPatchDef.contains("sliderType") && widgetPatchDef["sliderType"].is_string()) {
         m_isAngle = widgetPatchDef["sliderType"].template get<std::string>() == "angle";
+    }
+    if (widgetPatchDef.contains("decimalDigits") && widgetPatchDef["decimalDigits"].is_number_integer()) {
+        m_decimalDigits = widgetPatchDef["decimalDigits"].template get<int>();
     }
 };
