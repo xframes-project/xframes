@@ -132,6 +132,14 @@ void ValidateCommitProps(const std::string& type, const nlohmann::json& props, b
         for (auto key : {"width", "height"}) if (props.contains(key) && (create || !props[key].is_null())) Check(Number(props[key]), key);
     }
     if (type == "combo" && create && props.contains("placeholder")) String(props, "placeholder");
+    if (type == "slider") {
+        for (auto key : {"value", "defaultValue"})
+            if (props.contains(key) && !props[key].is_null()) Check(Number(props[key]), key);
+        if (props.contains("sliderType") && !props["sliderType"].is_null()) {
+            const auto& sliderType = props["sliderType"];
+            Check(sliderType == "default" || sliderType == "angle", "sliderType");
+        }
+    }
     if (type.starts_with("plot-")) {
         for (auto key : {"axisAutoFit", "showLegend", "normalize"}) if (props.contains(key)) Check(props[key].is_boolean(), key);
         for (auto key : {"scaleMin", "scaleMax", "angle0"}) if (props.contains(key)) Check(Number(props[key]), key);

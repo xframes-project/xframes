@@ -27,6 +27,7 @@
 #include "widget/tree_node.h"
 #include "widget/checkbox.h"
 #include "widget/combo.h"
+#include "widget/slider.h"
 #include "widget/text.h"
 
 using json = nlohmann::json;

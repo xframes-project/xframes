@@ -43,4 +43,11 @@ void Slider::Patch(const json& widgetPatchDef, XFrames* view) {
     if (m_min > m_max) {
         m_min = m_max;
     }
+
+    if (widgetPatchDef.contains("value") && widgetPatchDef["value"].is_number()) {
+        m_value = widgetPatchDef["value"].template get<float>();
+    }
+    if (widgetPatchDef.contains("sliderType") && widgetPatchDef["sliderType"].is_string()) {
+        m_isAngle = widgetPatchDef["sliderType"].template get<std::string>() == "angle";
+    }
 };

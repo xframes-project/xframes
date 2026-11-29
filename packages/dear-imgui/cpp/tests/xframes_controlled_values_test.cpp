@@ -393,3 +393,120 @@ TEST_F(XFramesQueueTest, ComboSelectedIndexMustBeAnIndexOrNone) {
         EXPECT_EQ(xf->ApplyCommit(wire.dump()).status, "rejected");
     }
 }
+
+namespace {
+// As the C library queues a number change: the event is numbered for the element it names.
+std::vector<uint64_t> g_slideSequences;
+std::vector<float> g_slidValues;
+void NoteSlide(int id, float value) { g_slideSequences.push_back(g_clickedView->NoteWidgetEvent(id)); g_slidValues.push_back(value); }
+}
+
+class SliderFrameTest : public XFramesQueueTest {
+protected:
+    // The slider is 2, the only child of the root.
+    void Commit(std::initializer_list<json> operations, std::optional<uint64_t> events) {
+        auto wire = Wire({{0, {1}}, {1, {2}}, {2, {}}}, operations);
+        if (events) wire = Applied(wire, *events);
+        const auto result = xf->ApplyCommit(wire.dump());
+        ASSERT_EQ(result.status, "applied") << result.ToJson();
+    }
+    Slider* Bar() { return static_cast<Slider*>(ElementAt(2)); }
+    void Frames(int count = 3) {
+        for (int i = 0; i < count; ++i) { xf->m_frameScheduler.Invalidate(xframes::FrameReason::Imperative); ASSERT_TRUE(xf->Render(900, 700)); }
+    }
+    // Presses and releases the mouse on the slider at one end of its frame, where ImGui draws it:
+    // a press sets the value under the pointer, the minimum at the left end, the maximum at the right.
+    void ClickEnd(bool right) {
+        ImVec2 at(0, 0);
+        for (int id : {1, 2}) {
+            at.x += YGNodeLayoutGetLeft(ElementAt(id)->m_layoutNode->m_node);
+            at.y += YGNodeLayoutGetTop(ElementAt(id)->m_layoutNode->m_node);
+        }
+        const float width = YGNodeLayoutGetWidth(ElementAt(2)->m_layoutNode->m_node);
+        auto& io = ImGui::GetIO();
+        io.AddMousePosEvent(right ? at.x + width - 2 : at.x + 2, at.y + ImGui::GetFrameHeight() / 2); Frames(1);
+        io.AddMouseButtonEvent(0, true); Frames(1);
+        io.AddMouseButtonEvent(0, false); Frames(1);
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX); Frames();
+    }
+    void SetUp() override {
+        XFramesQueueTest::SetUp();
+        g_clickedView = xf.get(); g_slideSequences.clear(); g_slidValues.clear();
+        xf->m_onNumericValueChange = NoteSlide;
+    }
+};
+
+// A controlled slider (ADR 0011 in xframes-core): moving it is the user's edit. The slider shows
+// the user's value until a commit says the application has seen it, and then shows the committed
+// value, whether the application took the edit or not.
+TEST_F(SliderFrameTest, ControlledSliderShowsAnEditUntilTheApplicationHasSeenIt) {
+    Commit({Create(2, "slider", {{"min", 0}, {"max", 10}, {"value", 5}})}, 0);
+    Frames();
+    EXPECT_FLOAT_EQ(Bar()->m_value, 5.0f);
+    ClickEnd(true);
+    ASSERT_EQ(g_slideSequences.size(), 1u) << "the edit is reported once";
+    EXPECT_FLOAT_EQ(g_slidValues[0], 10.0f);
+    EXPECT_FLOAT_EQ(Bar()->m_value, 10.0f) << "the edit is shown at once";
+
+    // A commit built before the application saw the edit does not undo it.
+    Commit({Patch(2, {{"max", 20}, {"value", 5}})}, g_slideSequences[0] - 1);
+    Frames();
+    EXPECT_FLOAT_EQ(Bar()->m_value, 10.0f);
+    EXPECT_FLOAT_EQ(Bar()->m_max, 20.0f);
+
+    // The application takes the edit.
+    Commit({Patch(2, {{"value", 10}})}, g_slideSequences[0]);
+    Frames();
+    EXPECT_FLOAT_EQ(Bar()->m_value, 10.0f);
+
+    // A second edit, which the application rejects: shown until the application has seen it, then
+    // the committed value again although the commit carries no patch.
+    ClickEnd(false);
+    ASSERT_EQ(g_slideSequences.size(), 2u);
+    EXPECT_FLOAT_EQ(g_slidValues[1], 0.0f);
+    EXPECT_FLOAT_EQ(Bar()->m_value, 0.0f);
+    Commit({}, g_slideSequences[1]);
+    Frames();
+    EXPECT_FLOAT_EQ(Bar()->m_value, 10.0f) << "a rejected edit is undone once the application has seen it";
+
+    // With no edit pending, the application's change is shown at once.
+    Commit({Patch(2, {{"value", 2.5}})}, g_slideSequences[1]);
+    EXPECT_FLOAT_EQ(Bar()->m_value, 2.5f);
+}
+
+// Without eventsApplied, value set by props holds as a plain property: created and patched. A
+// patch also changes the slider's type.
+TEST_F(SliderFrameTest, SliderValueWithoutEventsAppliedIsAProperty) {
+    Commit({Create(2, "slider", {{"min", 0}, {"max", 10}, {"value", 7}})}, std::nullopt);
+    EXPECT_FLOAT_EQ(Bar()->m_value, 7.0f);
+    Commit({Patch(2, {{"value", 2}})}, std::nullopt);
+    EXPECT_FLOAT_EQ(Bar()->m_value, 2.0f);
+    EXPECT_TRUE(Bar()->m_committedControlled.empty());
+    EXPECT_FALSE(Bar()->m_isAngle);
+    Commit({Patch(2, {{"sliderType", "angle"}})}, std::nullopt);
+    EXPECT_TRUE(Bar()->m_isAngle) << "a patch makes it an angle slider";
+    Commit({Patch(2, {{"sliderType", "default"}})}, std::nullopt);
+    EXPECT_FALSE(Bar()->m_isAngle) << "and back";
+    // defaultValue still seeds a slider created without value.
+    ASSERT_EQ(xf->ApplyCommit(Wire({{0, {1}}, {1, {}}}).dump()).status, "applied");
+    Commit({Create(2, "slider", {{"defaultValue", 4}})}, std::nullopt);
+    EXPECT_FLOAT_EQ(Bar()->m_value, 4.0f);
+}
+
+// A slider's value and default value are numbers, and its type is default or angle.
+TEST_F(XFramesQueueTest, SliderPropsMustBeNumbersAndAKnownType) {
+    const auto commit = [&](json props) {
+        return xf->ApplyCommit(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "slider", props)}).dump()).status;
+    };
+    for (const json bad : {json("1"), json(true), json::array({1})}) {
+        SCOPED_TRACE(bad.dump());
+        EXPECT_EQ(commit({{"value", bad}}), "rejected");
+        EXPECT_EQ(commit({{"defaultValue", bad}}), "rejected");
+    }
+    EXPECT_EQ(commit({{"sliderType", "radial"}}), "rejected");
+    for (const char* known : {"default", "angle"}) {
+        SCOPED_TRACE(known);
+        EXPECT_EQ(commit({{"sliderType", known}, {"value", 1.5}}), "applied");
+        ASSERT_EQ(xf->ApplyCommit(Wire({{0, {1}}, {1, {}}}).dump()).status, "applied");
+    }
+}
