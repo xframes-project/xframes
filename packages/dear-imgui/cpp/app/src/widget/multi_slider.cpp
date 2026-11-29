@@ -7,18 +7,8 @@
 void MultiSlider::Render(XFrames* view, const std::optional<ImRect>& viewport) {
     ImGui::PushID(m_id);
 
-    if (m_numValues == 2) {
-        if (ImGui::SliderFloat2("", m_values.get(), m_min, m_max, view->m_floatFormatChars[m_decimalDigits].get())) {
-            view->m_onMultiValueChange(m_id, m_values.get(), m_numValues);
-        }
-    } else if (m_numValues == 3) {
-        if (ImGui::SliderFloat3("", m_values.get(), m_min, m_max, view->m_floatFormatChars[m_decimalDigits].get())) {
-            view->m_onMultiValueChange(m_id, m_values.get(), m_numValues);
-        }
-    } else if (m_numValues == 4) {
-        if (ImGui::SliderFloat4("", m_values.get(), m_min, m_max, view->m_floatFormatChars[m_decimalDigits].get())) {
-            view->m_onMultiValueChange(m_id, m_values.get(), m_numValues);
-        }
+    if (ImGui::SliderScalarN("", ImGuiDataType_Float, m_values.data(), m_numValues, &m_min, &m_max, view->m_floatFormatChars[m_decimalDigits].get())) {
+        view->m_onMultiValueChange(m_id, m_values.data(), m_numValues);
     }
 
     ImGui::PopID();
@@ -35,5 +25,11 @@ void MultiSlider::Patch(const json& widgetPatchDef, XFrames* view) {
     }
     if (widgetPatchDef.contains("decimalDigits") && widgetPatchDef["decimalDigits"].is_number()) {
         m_decimalDigits = widgetPatchDef["decimalDigits"].template get<int>();
+    }
+    if (widgetPatchDef.contains("numValues") && widgetPatchDef["numValues"].is_number()) {
+        SetNumValues(widgetPatchDef["numValues"].template get<int>());
+    }
+    if (widgetPatchDef.contains("values") && widgetPatchDef["values"].is_array()) {
+        SetValues(widgetPatchDef["values"]);
     }
 };

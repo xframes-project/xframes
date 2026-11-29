@@ -567,3 +567,137 @@ TEST_F(XFramesQueueTest, SliderPropsMustBeNumbersAndAKnownType) {
         ASSERT_EQ(xf->ApplyCommit(Wire({{0, {1}}, {1, {}}}).dump()).status, "applied");
     }
 }
+
+namespace {
+// As the C library queues a change of several numbers: the event is numbered for the element it names.
+std::vector<uint64_t> g_multiSlideSequences;
+std::vector<std::vector<float>> g_multiSlidValues;
+void NoteMultiSlide(int id, const float* values, int size) {
+    g_multiSlideSequences.push_back(g_clickedView->NoteWidgetEvent(id));
+    g_multiSlidValues.emplace_back(values, values + size);
+}
+}
+
+class MultiSliderFrameTest : public XFramesQueueTest {
+protected:
+    // The multi-slider is 2, the only child of the root.
+    void Commit(std::initializer_list<json> operations, std::optional<uint64_t> events) {
+        auto wire = Wire({{0, {1}}, {1, {2}}, {2, {}}}, operations);
+        if (events) wire = Applied(wire, *events);
+        const auto result = xf->ApplyCommit(wire.dump());
+        ASSERT_EQ(result.status, "applied") << result.ToJson();
+    }
+    MultiSlider* Bar() { return static_cast<MultiSlider*>(ElementAt(2)); }
+    std::vector<float> Shown() { return Bar()->m_values; }
+    void Frames(int count = 3) {
+        for (int i = 0; i < count; ++i) { xf->m_frameScheduler.Invalidate(xframes::FrameReason::Imperative); ASSERT_TRUE(xf->Render(900, 700)); }
+    }
+    // Presses and releases the mouse 2 px inside the left end of the first slider, which sets it to
+    // the minimum, or inside the right end of the last, which sets it to the maximum.
+    void ClickEnd(bool right) {
+        ImVec2 at(0, 0);
+        for (int id : {1, 2}) {
+            at.x += YGNodeLayoutGetLeft(ElementAt(id)->m_layoutNode->m_node);
+            at.y += YGNodeLayoutGetTop(ElementAt(id)->m_layoutNode->m_node);
+        }
+        const float width = YGNodeLayoutGetWidth(ElementAt(2)->m_layoutNode->m_node);
+        auto& io = ImGui::GetIO();
+        io.AddMousePosEvent(right ? at.x + width - 2 : at.x + 2, at.y + ImGui::GetFrameHeight() / 2); Frames(1);
+        io.AddMouseButtonEvent(0, true); Frames(1);
+        io.AddMouseButtonEvent(0, false); Frames(1);
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX); Frames();
+    }
+    void SetUp() override {
+        XFramesQueueTest::SetUp();
+        g_clickedView = xf.get(); g_multiSlideSequences.clear(); g_multiSlidValues.clear();
+        xf->m_onMultiValueChange = NoteMultiSlide;
+    }
+};
+
+// A controlled multi-slider (ADR 0011 in xframes-core), as a slider: moving one of its sliders is
+// the user's edit, shown until a commit says the application has seen it, after which the
+// committed values are shown, whether the application took the edit or not.
+TEST_F(MultiSliderFrameTest, ControlledMultiSliderShowsAnEditUntilTheApplicationHasSeenIt) {
+    Commit({Create(2, "multi-slider", {{"min", 0}, {"max", 10}, {"numValues", 2}, {"values", {4, 6}}})}, 0);
+    Frames();
+    EXPECT_EQ(Shown(), (std::vector<float>{4, 6}));
+    ClickEnd(true);
+    ASSERT_EQ(g_multiSlideSequences.size(), 1u) << "the edit is reported once";
+    EXPECT_EQ(g_multiSlidValues[0], (std::vector<float>{4, 10})) << "with every value";
+    EXPECT_EQ(Shown(), (std::vector<float>{4, 10})) << "the edit is shown at once";
+
+    // A commit built before the application saw the edit does not undo it.
+    Commit({Patch(2, {{"max", 20}, {"values", {4, 6}}})}, g_multiSlideSequences[0] - 1);
+    Frames();
+    EXPECT_EQ(Shown(), (std::vector<float>{4, 10}));
+    EXPECT_FLOAT_EQ(Bar()->m_max, 20.0f);
+
+    // The application takes the edit.
+    Commit({Patch(2, {{"values", {4, 10}}})}, g_multiSlideSequences[0]);
+    Frames();
+    EXPECT_EQ(Shown(), (std::vector<float>{4, 10}));
+
+    // A second edit, which the application rejects: shown until the application has seen it, then
+    // the committed values again although the commit carries no patch.
+    ClickEnd(false);
+    ASSERT_EQ(g_multiSlideSequences.size(), 2u);
+    EXPECT_EQ(g_multiSlidValues[1], (std::vector<float>{0, 10}));
+    EXPECT_EQ(Shown(), (std::vector<float>{0, 10}));
+    Commit({}, g_multiSlideSequences[1]);
+    Frames();
+    EXPECT_EQ(Shown(), (std::vector<float>{4, 10})) << "a rejected edit is undone once the application has seen it";
+
+    // With no edit pending, the application's change is shown at once, its number of values included.
+    Commit({Patch(2, {{"numValues", 3}, {"values", {1, 2, 3}}})}, g_multiSlideSequences[1]);
+    EXPECT_EQ(Shown(), (std::vector<float>{1, 2, 3}));
+    EXPECT_EQ(Bar()->m_numValues, 3);
+}
+
+// Without eventsApplied, values set by props hold as a plain property, created and patched, and set
+// the number of values. A patch of numValues alone keeps the values it can and adds zeros.
+TEST_F(MultiSliderFrameTest, MultiSliderValuesWithoutEventsAppliedAreAProperty) {
+    Commit({Create(2, "multi-slider", {{"values", {1.5, 2.5, 3.5}}})}, std::nullopt);
+    EXPECT_EQ(Bar()->m_numValues, 3) << "values without numValues set how many there are";
+    EXPECT_EQ(Shown(), (std::vector<float>{1.5, 2.5, 3.5}));
+    Commit({Patch(2, {{"values", {7, 8}}})}, std::nullopt);
+    EXPECT_EQ(Bar()->m_numValues, 2);
+    EXPECT_EQ(Shown(), (std::vector<float>{7, 8}));
+    EXPECT_TRUE(Bar()->m_committedControlled.empty());
+    Commit({Patch(2, {{"numValues", 4}})}, std::nullopt);
+    EXPECT_EQ(Shown(), (std::vector<float>{7, 8, 0, 0}));
+    Commit({Patch(2, {{"numValues", 2}})}, std::nullopt);
+    EXPECT_EQ(Shown(), (std::vector<float>{7, 8}));
+    // defaultValues still seeds a multi-slider created without values.
+    ASSERT_EQ(xf->ApplyCommit(Wire({{0, {1}}, {1, {}}}).dump()).status, "applied");
+    Commit({Create(2, "multi-slider", {{"numValues", 2}, {"defaultValues", {3, 4}}})}, std::nullopt);
+    EXPECT_EQ(Shown(), (std::vector<float>{3, 4}));
+    ASSERT_EQ(xf->ApplyCommit(Wire({{0, {1}}, {1, {}}}).dump()).status, "applied");
+    Commit({Create(2, "multi-slider", {{"numValues", 3}})}, std::nullopt);
+    EXPECT_EQ(Shown(), (std::vector<float>{0, 0, 0})) << "and without either, every value is 0";
+}
+
+// A multi-slider's values are 2 to 4 numbers, as many as numValues when both are given.
+TEST_F(XFramesQueueTest, MultiSliderValuesMustBeTwoToFourNumbers) {
+    const auto create = [&](json props) {
+        return xf->ApplyCommit(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "multi-slider", props)}).dump()).status;
+    };
+    const auto clear = [&] { ASSERT_EQ(xf->ApplyCommit(Wire({{0, {1}}, {1, {}}}).dump()).status, "applied"); };
+    for (const json bad : {json(1), json("1,2"), json::array({1}), json::array({1, 2, 3, 4, 5}),
+                           json::array({1, "2"}), json::array({1, true}), json::array({1, json::array({2})})}) {
+        SCOPED_TRACE(bad.dump());
+        EXPECT_EQ(create({{"values", bad}}), "rejected");
+    }
+    EXPECT_EQ(create({{"numValues", 3}, {"values", {1, 2}}}), "rejected") << "as many as numValues";
+    for (const json good : {json::array({1, 2}), json::array({1, 2.5, 3}), json::array({-1, 0, 1, 2})}) {
+        SCOPED_TRACE(good.dump());
+        EXPECT_EQ(create({{"numValues", good.size()}, {"values", good}}), "applied");
+        clear();
+    }
+    ASSERT_EQ(create({{"values", {1, 2}}}), "applied");
+    const auto patch = [&](json props) {
+        return xf->ApplyCommit(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Patch(2, props)}).dump()).status;
+    };
+    EXPECT_EQ(patch({{"values", json::array({1})}}), "rejected");
+    EXPECT_EQ(patch({{"numValues", 2}, {"values", {1, 2, 3}}}), "rejected");
+    EXPECT_EQ(patch({{"values", {1, 2, 3}}}), "applied");
+}

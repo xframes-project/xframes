@@ -198,6 +198,14 @@ void ValidateCommitProps(const std::string& type, const nlohmann::json& props, b
             Check(props["defaultValues"].is_array(), "defaultValues");
             for (const auto& value : props["defaultValues"]) Check(Number(value), "defaultValues");
         }
+        // values are 2 to 4 numbers, as many as numValues when both are given.
+        if (props.contains("values") && !props["values"].is_null()) {
+            const auto& values = props["values"];
+            Check(values.is_array() && values.size() >= 2 && values.size() <= 4, "values");
+            for (const auto& value : values) Check(Number(value), "values");
+            if (props.contains("numValues") && !props["numValues"].is_null())
+                Check(props["numValues"] == values.size(), "values (as many as numValues)");
+        }
     }
     if (props.contains("tileRequestHeaders") && !props["tileRequestHeaders"].is_null()) {
         Check(props["tileRequestHeaders"].is_object(), "tileRequestHeaders");
