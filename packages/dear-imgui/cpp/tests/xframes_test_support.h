@@ -29,6 +29,7 @@
 #include "widget/combo.h"
 #include "widget/slider.h"
 #include "widget/multi_slider.h"
+#include "widget/color_picker.h"
 #include "widget/text.h"
 
 using json = nlohmann::json;

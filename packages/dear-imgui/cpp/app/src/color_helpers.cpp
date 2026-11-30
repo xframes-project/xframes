@@ -1,3 +1,4 @@
+#include <cstdio>
 #include <sstream>
 #include <string>
 #include <optional>
@@ -162,6 +163,15 @@ std::optional<HEXA> IV4toHEXATuple(const ImVec4& imVec4) {
 
     return std::make_tuple(h, imVec4.w);
 };
+
+std::string IV4toHexRGBA(const ImVec4& imVec4) {
+    const ImU32 packed = ImGui::ColorConvertFloat4ToU32(imVec4);
+    char hex[10];
+    snprintf(hex, sizeof(hex), "#%02x%02x%02x%02x",
+        (packed >> IM_COL32_R_SHIFT) & 0xFF, (packed >> IM_COL32_G_SHIFT) & 0xFF,
+        (packed >> IM_COL32_B_SHIFT) & 0xFF, (packed >> IM_COL32_A_SHIFT) & 0xFF);
+    return hex;
+}
 
 std::optional<json> IV4toJsonHEXATuple(const ImVec4& imVec4) {
     auto maybeTuple = IV4toHEXATuple(imVec4);

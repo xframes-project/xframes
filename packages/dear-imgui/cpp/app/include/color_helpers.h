@@ -27,6 +27,9 @@ std::optional<json> IV4toJsonHEXATuple(const ImVec4& imVec4);
 
 std::optional<CSSColorParser::Color> IV4toCSSColor(const ImVec4& imVec4);
 std::optional<HEXA> IV4toHEXATuple(const ImVec4& imVec4);
+// "#rrggbbaa", each channel clamped to 0..1 and rounded to 8 bits as ImGui rounds it
+// (ColorConvertFloat4ToU32), so it is the colour a colour picker shows.
+std::string IV4toHexRGBA(const ImVec4& imVec4);
 
 std::optional<ImVec4> jsonHEXATupleToIV4(const json& tupleDef);
 

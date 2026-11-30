@@ -10,10 +10,9 @@ void ColorPicker::Render(XFrames* view, const std::optional<ImRect>& viewport) {
     ImVec4 color = m_color;
     if (ImGui::ColorEdit4("##", (float*)&color, ImGuiColorEditFlags_NoInputs)) {
         m_color = color;
-        auto maybeHexa = IV4toHEXATuple(m_color);
-        if (maybeHexa.has_value()) {
-            view->m_onInputTextChange(m_id, std::get<0>(maybeHexa.value()));
-        }
+        // The colour as the picker shows it, alpha included, so an application that sends it back
+        // leaves the picker as the user left it.
+        view->m_onInputTextChange(m_id, IV4toHexRGBA(m_color));
     }
     ImGui::PopID();
 };
@@ -29,10 +28,9 @@ bool ColorPicker::HasCustomHeight() {
 void ColorPicker::Patch(const json& widgetPatchDef, XFrames* view) {
     StyledWidget::Patch(widgetPatchDef, view);
 
-    if (widgetPatchDef.contains("defaultColor")) {
-        auto maybeColor = extractColor(widgetPatchDef["defaultColor"]);
-        if (maybeColor.has_value()) {
-            m_color = maybeColor.value();
-        }
-    }
+    // A patch of defaultColor still sets the colour, as a combo's initialSelectedIndex sets its
+    // selection. xframes-core sends only color, which a commit carrying eventsApplied stores as a
+    // controlled value instead of patching.
+    ReadColor(widgetPatchDef, "defaultColor", m_color);
+    ReadColor(widgetPatchDef, "color", m_color);
 };

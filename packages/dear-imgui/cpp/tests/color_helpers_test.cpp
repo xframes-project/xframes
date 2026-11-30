@@ -185,3 +185,17 @@ TEST(IV4toHEXATuple, handlesInvalidValues) {
     auto result = IV4toHEXATuple(ImVec4(10.0f, 10.0f, 10.0f, 1.0f));
     EXPECT_THAT(result, Eq(std::nullopt));
 }
+
+// --
+
+// A colour picker reports its colour in this form (#41 in xframes-core): each channel rounded to 8
+// bits as ImGui rounds it (ColorConvertFloat4ToU32), so the hex is the colour the picker shows.
+TEST(IV4toHexRGBA, roundsEachChannelAsImGuiDoes) {
+    EXPECT_THAT(IV4toHexRGBA(ImVec4(1.0f, 0.0f, 0.0f, 1.0f)), StrEq("#ff0000ff"));
+    // 254.7, 127.5, 0.51 and 191.25 out of 255 round to 255, 128, 1 and 191; truncated they would not.
+    EXPECT_THAT(IV4toHexRGBA(ImVec4(0.999f, 0.5f, 0.002f, 0.75f)), StrEq("#ff8001bf"));
+}
+
+TEST(IV4toHexRGBA, clampsChannelsOutsideZeroToOne) {
+    EXPECT_THAT(IV4toHexRGBA(ImVec4(1.5f, -0.5f, 0.0f, 0.0f)), StrEq("#ff000000"));
+}

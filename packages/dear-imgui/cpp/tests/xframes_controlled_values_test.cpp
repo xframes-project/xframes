@@ -1,5 +1,6 @@
 // Controlled values (ADR 0011 in xframes-core): eventsApplied, and the widgets that show a user edit until the application has seen it.
 #include "xframes_test_support.h"
+#include <imgui_internal.h>
 
 // Controlled values: a commit's eventsApplied names the last widget event the
 // application had applied. An element edited after it keeps what the user typed;
@@ -700,4 +701,131 @@ TEST_F(XFramesQueueTest, MultiSliderValuesMustBeTwoToFourNumbers) {
     EXPECT_EQ(patch({{"values", json::array({1})}}), "rejected");
     EXPECT_EQ(patch({{"numValues", 2}, {"values", {1, 2, 3}}}), "rejected");
     EXPECT_EQ(patch({{"values", {1, 2, 3}}}), "applied");
+}
+
+namespace {
+// As the C library queues a text change: the event is numbered for the element it names.
+std::vector<uint64_t> g_colorSequences;
+std::vector<std::string> g_pickedColors;
+void NotePickedColor(int id, const std::string& hex) {
+    g_colorSequences.push_back(g_clickedView->NoteWidgetEvent(id));
+    g_pickedColors.push_back(hex);
+}
+// One channel of a reported "#rrggbbaa", 0 for red to 3 for alpha.
+ImU32 Channel(const std::string& hex, int channel) { return (ImU32)std::stoul(hex.substr(1 + 2 * channel, 2), nullptr, 16); }
+// The colour ImGui would show for a reported "#rrggbbaa".
+ImU32 Packed(const std::string& hex) { return IM_COL32(Channel(hex, 0), Channel(hex, 1), Channel(hex, 2), Channel(hex, 3)); }
+// A reported colour as xframes-core sends it back: ["#rrggbb", alpha].
+json Echo(const std::string& hex) { return json::array({hex.substr(0, 7), Channel(hex, 3) / 255.0}); }
+}
+
+class ColorPickerFrameTest : public XFramesQueueTest {
+protected:
+    // The colour picker is 2, the only child of the root.
+    void Commit(std::initializer_list<json> operations, std::optional<uint64_t> events) {
+        auto wire = Wire({{0, {1}}, {1, {2}}, {2, {}}}, operations);
+        if (events) wire = Applied(wire, *events);
+        const auto result = xf->ApplyCommit(wire.dump());
+        ASSERT_EQ(result.status, "applied") << result.ToJson();
+    }
+    ColorPicker* Picker() { return static_cast<ColorPicker*>(ElementAt(2)); }
+    // The colour the picker shows, as ImGui packs it: 8 bits a channel.
+    ImU32 Shown() { return ImGui::ColorConvertFloat4ToU32(Picker()->m_color); }
+    void Frames(int count = 3) {
+        for (int i = 0; i < count; ++i) { xf->m_frameScheduler.Invalidate(xframes::FrameReason::Imperative); ASSERT_TRUE(xf->Render(900, 700)); }
+    }
+    void Click(ImVec2 at) {
+        auto& io = ImGui::GetIO();
+        io.AddMousePosEvent(at.x, at.y); Frames(1);
+        io.AddMouseButtonEvent(0, true); Frames(1);
+        io.AddMouseButtonEvent(0, false); Frames(1);
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX); Frames();
+    }
+    // Clicks the picker's colour button, a frame-high square where ImGui draws it, which opens its popup.
+    void OpenPopup() {
+        ImVec2 at(0, 0);
+        for (int id : {1, 2}) {
+            at.x += YGNodeLayoutGetLeft(ElementAt(id)->m_layoutNode->m_node);
+            at.y += YGNodeLayoutGetTop(ElementAt(id)->m_layoutNode->m_node);
+        }
+        const float half = ImGui::GetFrameHeight() / 2;
+        Click(ImVec2(at.x + half, at.y + half));
+    }
+    // Clicks the popup's saturation and value square at a fraction of its side across and down: the
+    // farther across, the more saturated, and the farther down, the darker. ImGui draws the square
+    // first in the popup, as wide as the picker, twelve frames, less its hue bar and spacing.
+    void ClickSquare(float across, float down) {
+        ASSERT_FALSE(GImGui->OpenPopupStack.empty()) << "the picker's popup is open";
+        const ImGuiWindow* popup = GImGui->OpenPopupStack.back().Window;
+        ASSERT_NE(popup, nullptr);
+        const float frame = ImGui::GetFrameHeight();
+        const float side = frame * 12 - (frame + ImGui::GetStyle().ItemInnerSpacing.x);
+        const ImVec2 origin = popup->DC.CursorStartPos;
+        Click(ImVec2(origin.x + side * across, origin.y + side * down));
+    }
+    void SetUp() override {
+        XFramesQueueTest::SetUp();
+        g_clickedView = xf.get(); g_colorSequences.clear(); g_pickedColors.clear();
+        xf->m_onInputTextChange = NotePickedColor;
+    }
+};
+
+// A controlled colour picker (ADR 0011 in xframes-core): picking a colour in its popup is the user's
+// edit. The picker shows it until a commit says the application has seen it, and then shows the
+// committed colour, whether the application took the edit or not. The edit is reported as
+// "#rrggbbaa", the colour the picker shows, its alpha included, so an application that sends it back
+// leaves the picker showing exactly what the user picked.
+TEST_F(ColorPickerFrameTest, ControlledColorPickerShowsAnEditUntilTheApplicationHasSeenIt) {
+    const json translucentRed = json::array({"#ff0000", 0.5});
+    Commit({Create(2, "color-picker", {{"color", translucentRed}})}, 0);
+    Frames();
+    EXPECT_EQ(Shown(), IM_COL32(255, 0, 0, 128));
+    OpenPopup();
+    EXPECT_TRUE(g_pickedColors.empty()) << "opening the popup picks nothing";
+    ClickSquare(0.75f, 0.25f);
+    ASSERT_EQ(g_pickedColors.size(), 1u) << "the edit is reported once";
+    const auto picked = g_pickedColors[0];
+    ASSERT_EQ(picked.size(), 9u) << picked;
+    ASSERT_EQ(picked[0], '#') << picked;
+    EXPECT_EQ(Packed(picked), Shown()) << picked << " is the colour the picker shows";
+    EXPECT_EQ(Channel(picked, 3), 128u) << picked << " keeps the alpha";
+    EXPECT_NE(Shown(), IM_COL32(255, 0, 0, 128)) << "the edit is shown at once";
+    const auto edited = Shown();
+
+    // A commit built before the application saw the edit does not undo it.
+    Commit({Patch(2, {{"color", translucentRed}})}, g_colorSequences[0] - 1);
+    Frames();
+    EXPECT_EQ(Shown(), edited);
+
+    // The application takes the edit, sending back the colour it was told.
+    Commit({Patch(2, {{"color", Echo(picked)}})}, g_colorSequences[0]);
+    Frames();
+    EXPECT_EQ(Shown(), edited) << "the picker still shows what the user picked";
+
+    // A second edit, which the application rejects: shown until the application has seen it, then
+    // the committed colour again although the commit carries no patch.
+    ClickSquare(0.25f, 0.5f);
+    ASSERT_EQ(g_pickedColors.size(), 2u);
+    EXPECT_NE(Shown(), edited);
+    Commit({}, g_colorSequences[1]);
+    Frames();
+    EXPECT_EQ(Shown(), edited) << "a rejected edit is undone once the application has seen it";
+
+    // With no edit pending, the application's change is shown at once.
+    Commit({Patch(2, {{"color", "#0000ff"}})}, g_colorSequences[1]);
+    EXPECT_EQ(Shown(), IM_COL32(0, 0, 255, 255));
+}
+
+// Without eventsApplied, color set by props holds as a plain property: created and patched. It takes
+// the place of defaultColor, which still seeds a picker created without it.
+TEST_F(ColorPickerFrameTest, ColorPickerColorWithoutEventsAppliedIsAProperty) {
+    Commit({Create(2, "color-picker", {{"color", json::array({"#00ff00", 0.25})}, {"defaultColor", "#ff0000"}})}, std::nullopt);
+    EXPECT_EQ(Shown(), IM_COL32(0, 255, 0, 64)) << "color, not defaultColor";
+    Commit({Patch(2, {{"color", "#0000ff"}})}, std::nullopt);
+    EXPECT_EQ(Shown(), IM_COL32(0, 0, 255, 255));
+    EXPECT_TRUE(Picker()->m_committedControlled.empty());
+    Reject(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Patch(2, {{"color", 5}})}), "invalid_props");
+    ASSERT_EQ(xf->ApplyCommit(Wire({{0, {1}}, {1, {}}}).dump()).status, "applied");
+    Commit({Create(2, "color-picker", {{"defaultColor", "#ff0000"}})}, std::nullopt);
+    EXPECT_EQ(Shown(), IM_COL32(255, 0, 0, 255)) << "defaultColor seeds a picker created without color";
 }
