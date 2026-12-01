@@ -544,6 +544,55 @@ TEST_F(XFramesQueueTest, MultiSliderIsLaidOutAtTheSizeItIsDrawn) {
     }
 }
 
+// A colour indicator fills the box it is laid out with, so given no size it needs one of its own: a
+// square one frame high, as ImGui's own colour button is, with its own frame padding, in a row and
+// in a column it does not stretch across. Given a width, as stretched across a column, it fills it,
+// and a size its style gives is kept. In a row the next sibling starts after it, and in a column
+// below it. The oracles are ImGui's colour button and the engine's own indicator, each drawn in a
+// frame of its own.
+TEST_F(XFramesQueueTest, ColorIndicatorIsASquareOneFrameHighUnlessGivenASize) {
+    // width and height are the size it is given, if any; otherwise it is a colour button's.
+    struct Case { const char* name; json containerStyle; json layout; std::optional<std::pair<ImGuiStyleVar, ImVec2>> styleVar;
+                  std::optional<float> width; std::optional<float> height; };
+    const json row = {{"flexDirection", "row"}}, column = {{"width", 400}};
+    for (const auto& c : {Case{"in a row", row, json::object(), std::nullopt, std::nullopt, std::nullopt},
+                          Case{"its own frame padding", row, json::object(), std::pair{ImGuiStyleVar_FramePadding, ImVec2(11, 7)}, std::nullopt, std::nullopt},
+                          Case{"in a column it does not stretch across", column, {{"alignSelf", "flex-start"}}, std::nullopt, std::nullopt, std::nullopt},
+                          Case{"stretched across a column", column, json::object(), std::nullopt, 400.0f, std::nullopt},
+                          Case{"given a size", row, {{"width", 40}, {"height", 10}}, std::nullopt, 40.0f, 10.0f}}) {
+        SCOPED_TRACE(c.name);
+        json style = c.styleVar ? StyleWithVar(c.styleVar->first, c.styleVar->second) : json::object();
+        style.update(c.layout);
+        json props = {{"color", json::array({"#26a69a", 1})}, {"shape", "circle"}};
+        if (!style.empty()) props["style"] = style;
+        Publish({{0, {1}}, {1, {2}}, {2, {3, 4}}, {3, {}}, {4, {}}}, {
+            Create(2, "node", {{"style", c.containerStyle}}), Create(3, "color-indicator", props),
+            Create(4, "unformatted-text", {{"text", "Online"}})});
+        xf->m_frameScheduler.Invalidate(xframes::FrameReason::Imperative);
+        ASSERT_TRUE(xf->Render(900, 700));
+        auto* indicator = ElementAt(3);
+        const auto* laidOut = indicator->m_layoutNode->m_node;
+        const auto drawn = DrawnByImGui([&] {
+            indicator->PreRender(xf.get()); indicator->Render(xf.get(), std::nullopt); indicator->PostRender(xf.get());
+        }).item;
+        // Yoga rounds layout to whole pixels.
+        EXPECT_NEAR(YGNodeLayoutGetWidth(laidOut), drawn.x, 1.0f) << "drawn at the width it is laid out with";
+        EXPECT_NEAR(YGNodeLayoutGetHeight(laidOut), drawn.y, 1.0f) << "drawn at the height it is laid out with";
+        const auto button = DrawnByImGui([] { ImGui::ColorButton("##oracle", ImVec4(1, 0, 0, 1)); }, c.styleVar).item;
+        EXPECT_NEAR(YGNodeLayoutGetWidth(laidOut), c.width.value_or(button.x), 1.0f) << "as wide as it is given, or else as a colour button";
+        EXPECT_NEAR(YGNodeLayoutGetHeight(laidOut), c.height.value_or(button.y), 1.0f) << "as high as it is given, or else as a colour button";
+        const auto* next = ElementAt(4)->m_layoutNode->m_node;
+        if (c.containerStyle == row) {
+            EXPECT_GE(YGNodeLayoutGetLeft(next), YGNodeLayoutGetLeft(laidOut) + YGNodeLayoutGetWidth(laidOut) - 0.5f)
+                << "in a row the next sibling starts after it";
+        } else {
+            EXPECT_GE(YGNodeLayoutGetTop(next), YGNodeLayoutGetTop(laidOut) + YGNodeLayoutGetHeight(laidOut) - 0.5f)
+                << "in a column the next sibling starts below it";
+        }
+        Publish({{0, {1}}, {1, {}}});
+    }
+}
+
 // Where Yoga lays out a box is where it is drawn: a button inside is clicked at its laid-out centre.
 class BoxLayoutTest : public XFramesQueueTest {
 protected:

@@ -149,7 +149,7 @@ Wraps `ImPlot::PlotPieChart`. Takes parallel label (`std::vector<std::string>`) 
 
 ## ColorIndicator Widget
 
-Renders a filled colored shape via `ImDrawList`. Props: `color` (CSS color string, parsed via `extractColor`), `shape` (optional `"rect"` | `"circle"`, default `"rect"`). Size is controlled entirely by Yoga layout style props (`width`, `height`). Uses `ImGui::Dummy` after drawing to advance the cursor. No events, no imperative handle.
+Renders a filled colored shape via `ImDrawList` across its laid-out box: a rect fills it, a circle is as wide as its shorter side, at its middle. Props: `color` (CSS color string or `[CSS color string, alpha]`, parsed via `extractColor`), `shape` (optional `"rect"` | `"circle"`, default `"rect"`). A measured leaf: given no size it is a square one frame high (font size plus the widget's own frame padding), as `ImGui::ColorButton` is; a Yoga `width`/`height`, or a width it is stretched to as in a column, overrides it. Uses `ImGui::Dummy` after drawing to advance the cursor. No events, no imperative handle.
 
 ## ProgressBar Widget
 
