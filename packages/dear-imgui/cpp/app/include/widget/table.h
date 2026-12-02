@@ -60,6 +60,7 @@ class Table final : public StyledWidget {
         int m_contextMenuRowIndex = -1;
         std::vector<int> m_filteredIndices;
         bool m_filterDirty = true;
+        bool m_sortReported = false; // the first sort state is ImGui's default, not a request
 
         static std::vector<TableColumn> extractColumns(const json& columnsDef, bool tableHideable = false) {
             std::vector<TableColumn> columns;

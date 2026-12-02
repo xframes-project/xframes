@@ -68,7 +68,8 @@ void Table::Render(XFrames* view, const std::optional<ImRect>& viewport) {
                             return ascending ? itA->second < itB->second : itA->second > itB->second;
                         });
                     }
-                    view->m_onTableSort(m_id, spec.ColumnIndex, (int)spec.SortDirection);
+                    if (m_sortReported) view->m_onTableSort(m_id, spec.ColumnIndex, (int)spec.SortDirection);
+                    m_sortReported = true;
                     sort_specs->SpecsDirty = false;
                 }
             }
@@ -228,7 +229,8 @@ void Table::Render(XFrames* view, const std::optional<ImRect>& viewport) {
                         return ascending ? itA->second < itB->second : itA->second > itB->second;
                     });
                 }
-                view->m_onTableSort(m_id, spec.ColumnIndex, (int)spec.SortDirection);
+                if (m_sortReported) view->m_onTableSort(m_id, spec.ColumnIndex, (int)spec.SortDirection);
+                m_sortReported = true;
                 sort_specs->SpecsDirty = false;
             }
         }
