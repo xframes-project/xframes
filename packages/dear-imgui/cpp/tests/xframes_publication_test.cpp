@@ -152,6 +152,10 @@ TEST_F(XFramesTest, PublicationValidatesFinalOwnershipCyclesAndRootRestrictions)
     Reject(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Create(1), Create(2, "node", {{"root", true}})}), "invalid_relationship");
     Reject(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Create(1, "unformatted-text", {{"text", "leaf"}}), Create(2)}), "invalid_relationship");
     Reject(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Create(1, "color-indicator"), Create(2)}), "invalid_relationship");
+    for (const char* plot : PlotTypes) {
+        SCOPED_TRACE(plot);
+        Reject(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Create(1, plot), Create(2)}), "invalid_relationship");
+    }
 }
 TEST_F(XFramesTest, PublicationAllowsForwardReferencesAndOrderedPatches) {
     auto wire = Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Patch(2, {{"style", {{"width", 21}}}}), Create(2), Create(1), Patch(2, {{"style", {{"width", 42}}}})});

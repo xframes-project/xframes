@@ -3,19 +3,7 @@
 #include "widget/plot_pie_chart.h"
 #include "xframes.h"
 
-bool PlotPieChart::HasCustomWidth() {
-    return false;
-}
-
-bool PlotPieChart::HasCustomHeight() {
-    return false;
-}
-
-void PlotPieChart::Render(XFrames* view, const std::optional<ImRect>& viewport) {
-    ImGui::PushID(m_id);
-
-    auto size = ImVec2(YGNodeLayoutGetWidth(m_layoutNode->m_node), YGNodeLayoutGetHeight(m_layoutNode->m_node));
-
+void PlotPieChart::RenderPlot(const ImVec2& size) {
     ImPlotFlags plotFlags = ImPlotFlags_Equal | ImPlotFlags_NoMenus | ImPlotFlags_NoMouseText | ImPlotFlags_NoTitle;
     if (!m_showLegend) plotFlags |= ImPlotFlags_NoLegend;
 
@@ -37,8 +25,6 @@ void PlotPieChart::Render(XFrames* view, const std::optional<ImRect>& viewport) 
 
         ImPlot::EndPlot();
     }
-
-    ImGui::PopID();
 };
 
 void PlotPieChart::Patch(const json& widgetPatchDef, XFrames* view) {

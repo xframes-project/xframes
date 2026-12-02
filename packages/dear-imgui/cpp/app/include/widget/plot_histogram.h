@@ -1,9 +1,9 @@
 #include <cstdint>
 
 #include <implot.h>
-#include "styled_widget.h"
+#include "plot_widget.h"
 
-class PlotHistogram final : public StyledWidget {
+class PlotHistogram final : public PlotWidget {
 private:
     std::vector<double> m_values;
 
@@ -67,10 +67,6 @@ public:
         return widget;
     }
 
-    bool HasCustomWidth() override;
-
-    bool HasCustomHeight() override;
-
     PlotHistogram(
         XFrames* view,
         const int id,
@@ -79,7 +75,7 @@ public:
         const int bins,
         const std::string& xAxisLabel,
         const std::string& yAxisLabel,
-        std::optional<WidgetStyle>& style) : StyledWidget(view, id, style
+        std::optional<WidgetStyle>& style) : PlotWidget(view, id, style
             ) {
         m_type = "plot-histogram";
         m_axisAutoFit = axisAutoFit;
@@ -91,7 +87,7 @@ public:
         m_values.reserve(m_dataPointsLimit);
     }
 
-    void Render(XFrames* view, const std::optional<ImRect>& viewport) override;
+    void RenderPlot(const ImVec2& size) override;
 
     void Patch(const json& widgetPatchDef, XFrames* view) override;
 

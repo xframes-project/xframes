@@ -3,19 +3,7 @@
 #include "widget/plot_scatter.h"
 #include "xframes.h"
 
-bool PlotScatter::HasCustomWidth() {
-    return false;
-}
-
-bool PlotScatter::HasCustomHeight() {
-    return false;
-}
-
-void PlotScatter::Render(XFrames* view, const std::optional<ImRect>& viewport) {
-    ImGui::PushID(m_id);
-
-    auto size = ImVec2(YGNodeLayoutGetWidth(m_layoutNode->m_node), YGNodeLayoutGetHeight(m_layoutNode->m_node));
-
+void PlotScatter::RenderPlot(const ImVec2& size) {
     ImPlotFlags plotFlags = ImPlotFlags_NoMenus | ImPlotFlags_NoMouseText | ImPlotFlags_NoTitle;
     if (!m_showLegend) plotFlags |= ImPlotFlags_NoLegend;
 
@@ -41,8 +29,6 @@ void PlotScatter::Render(XFrames* view, const std::optional<ImRect>& viewport) {
 
         ImPlot::EndPlot();
     }
-
-    ImGui::PopID();
 };
 
 void PlotScatter::Patch(const json& widgetPatchDef, XFrames* view) {

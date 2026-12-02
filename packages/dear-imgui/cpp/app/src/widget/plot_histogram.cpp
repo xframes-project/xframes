@@ -3,19 +3,7 @@
 #include "widget/plot_histogram.h"
 #include "xframes.h"
 
-bool PlotHistogram::HasCustomWidth() {
-    return false;
-}
-
-bool PlotHistogram::HasCustomHeight() {
-    return false;
-}
-
-void PlotHistogram::Render(XFrames* view, const std::optional<ImRect>& viewport) {
-    ImGui::PushID(m_id);
-
-    auto size = ImVec2(YGNodeLayoutGetWidth(m_layoutNode->m_node), YGNodeLayoutGetHeight(m_layoutNode->m_node));
-
+void PlotHistogram::RenderPlot(const ImVec2& size) {
     ImPlotFlags plotFlags = ImPlotFlags_NoMenus | ImPlotFlags_NoMouseText | ImPlotFlags_NoTitle;
     if (!m_showLegend) plotFlags |= ImPlotFlags_NoLegend;
 
@@ -39,8 +27,6 @@ void PlotHistogram::Render(XFrames* view, const std::optional<ImRect>& viewport)
 
         ImPlot::EndPlot();
     }
-
-    ImGui::PopID();
 };
 
 void PlotHistogram::Patch(const json& widgetPatchDef, XFrames* view) {

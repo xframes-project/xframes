@@ -1,7 +1,7 @@
 #include <cstdint>
 
 #include "shared.h"
-#include "styled_widget.h"
+#include "plot_widget.h"
 #include "color_helpers.h"
 
 using PlotCandlestickDates = std::vector<double>;
@@ -18,7 +18,7 @@ using PlotCandlestickData = std::tuple<
     PlotCandlestickHighs
 >;
 
-class PlotCandlestick final : public StyledWidget {
+class PlotCandlestick final : public PlotWidget {
 private:
     PlotCandlestickDates m_dates;
     PlotCandlestickOpens m_opens;
@@ -104,11 +104,7 @@ public:
         return snprintf(buff, size, "%.*f", static_cast<int>(reinterpret_cast<intptr_t>(decimalPlaces)), value);
     };
 
-    bool HasCustomWidth() override;
-
-    bool HasCustomHeight() override;
-
-    PlotCandlestick(XFrames* view, const int id, const ImVec4& bullCol, const ImVec4& bearCol, const bool axisAutoFit, const int dataPointsLimit, const std::string& xAxisLabel, const std::string& yAxisLabel, std::optional<WidgetStyle>& style) : StyledWidget(view, id, style) {
+    PlotCandlestick(XFrames* view, const int id, const ImVec4& bullCol, const ImVec4& bearCol, const bool axisAutoFit, const int dataPointsLimit, const std::string& xAxisLabel, const std::string& yAxisLabel, std::optional<WidgetStyle>& style) : PlotWidget(view, id, style) {
         m_type = "plot-candlestick";
         m_axisAutoFit = axisAutoFit;
         m_dataPointsLimit = dataPointsLimit;
@@ -125,7 +121,7 @@ public:
         m_highs.reserve(m_dataPointsLimit);
     }
 
-    void Render(XFrames* view, const std::optional<ImRect>& viewport) override;
+    void RenderPlot(const ImVec2& size) override;
 
     void Patch(const json& widgetPatchDef, XFrames* view) override;
 

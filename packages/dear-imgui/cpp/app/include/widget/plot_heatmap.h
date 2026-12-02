@@ -1,9 +1,9 @@
 #include <cstdint>
 
 #include <implot.h>
-#include "styled_widget.h"
+#include "plot_widget.h"
 
-class PlotHeatmap final : public StyledWidget {
+class PlotHeatmap final : public PlotWidget {
 private:
     std::vector<double> m_values;
     int m_rows = 0;
@@ -75,10 +75,6 @@ public:
         return widget;
     }
 
-    bool HasCustomWidth() override;
-
-    bool HasCustomHeight() override;
-
     PlotHeatmap(
         XFrames* view,
         const int id,
@@ -88,7 +84,7 @@ public:
         const ImPlotColormap colormap,
         const std::string& xAxisLabel,
         const std::string& yAxisLabel,
-        std::optional<WidgetStyle>& style) : StyledWidget(view, id, style
+        std::optional<WidgetStyle>& style) : PlotWidget(view, id, style
             ) {
         m_type = "plot-heatmap";
         m_axisAutoFit = axisAutoFit;
@@ -99,7 +95,7 @@ public:
         m_yAxisLabel = yAxisLabel;
     }
 
-    void Render(XFrames* view, const std::optional<ImRect>& viewport) override;
+    void RenderPlot(const ImVec2& size) override;
 
     void Patch(const json& widgetPatchDef, XFrames* view) override;
 

@@ -72,6 +72,7 @@ The shared C++ library is not a standalone CMake target — it is compiled as so
 **Class hierarchy:**
 ```
 Element → Widget → StyledWidget → (Button, Checkbox, InputText, Table, Window, ...)
+                                → PlotWidget → (PlotLine, PlotBar, PlotScatter, PlotHistogram, ...)
 ```
 
 **Key classes:**
@@ -170,6 +171,8 @@ Uses `imgui_stdlib.h` for `std::string`-based input — no buffer size limits or
 **Scroll containers:** Set `overflow: "scroll"` on a Node's style. Children must use `flexShrink: 0` with fixed `height` so Yoga doesn't shrink them to fit — when children overflow the viewport, ImGui shows scrollbars automatically. Do **not** call `YGNodeCalculateLayout` a second time during render; it fights the root layout pass and causes flicker.
 
 **Child and window** (ADR 0014 in xframes-core): a `Child` is drawn at its box, as an element is, and reads no `width` or `height` props; an empty side opens at `FLT_MIN`, because ImGui reads 0 as "to the window's edge". A `Window` (`di-window`) is a layout root: its node is out of its parent's flow, its children are placed from its content origin, and after every style application its node is sized to the content region it was last drawn with. A resize is laid out from the next frame. The root's window, which covers the display, has `ImGuiWindowFlags_NoBringToFrontOnFocus`, so a click on it never brings it in front of a `Window`.
+
+**Plots:** every plot kind derives from `PlotWidget`, a measured leaf drawn across its box; each kind draws its plot in `RenderPlot(size)`, which `PlotWidget::Render` calls under the widget's ID. Given no size it is laid out at ImPlot's `PlotDefaultSize` (400×300), or as much of it as there is room for; a Yoga `width`/`height`, or a width it is stretched to as in a column, overrides it. A plot whose box has a side under a pixel (0, as Yoga rounds) draws nothing, since ImPlot draws a side of 0 at its default size. A commit that gives a plot children is refused as `invalid_relationship`.
 
 ## Tab Widget
 

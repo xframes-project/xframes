@@ -1,7 +1,7 @@
 #include <cstdint>
 
 #include <implot.h>
-#include "styled_widget.h"
+#include "plot_widget.h"
 
 struct PlotLineSeries {
     std::string label;
@@ -10,7 +10,7 @@ struct PlotLineSeries {
     ImPlotMarker markerStyle = ImPlotMarker_None;
 };
 
-class PlotLine final : public StyledWidget {
+class PlotLine final : public PlotWidget {
 private:
     std::vector<PlotLineSeries> m_series;
 
@@ -124,10 +124,6 @@ public:
         return snprintf(buff, size, "%.*f", static_cast<int>(reinterpret_cast<intptr_t>(decimalPlaces)), value);
     };
 
-    bool HasCustomWidth() override;
-
-    bool HasCustomHeight() override;
-
     PlotLine(
         XFrames* view,
         const int id,
@@ -140,7 +136,7 @@ public:
         const int dataPointsLimit,
         const std::string& xAxisLabel,
         const std::string& yAxisLabel,
-        std::optional<WidgetStyle>& style) : StyledWidget(view, id, style
+        std::optional<WidgetStyle>& style) : PlotWidget(view, id, style
             ) {
         m_type = "plot-line";
         m_xAxisDecimalDigits = xAxisDecimalDigits;
@@ -161,7 +157,7 @@ public:
         m_series.push_back(std::move(defaultSeries));
     }
 
-    void Render(XFrames* view, const std::optional<ImRect>& viewport) override;
+    void RenderPlot(const ImVec2& size) override;
 
     void Patch(const json& widgetPatchDef, XFrames* view) override;
 

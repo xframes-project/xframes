@@ -593,6 +593,90 @@ TEST_F(XFramesQueueTest, ColorIndicatorIsASquareOneFrameHighUnlessGivenASize) {
     }
 }
 
+// A plot is drawn across the box it is laid out with, and ImPlot draws a side of 0 at its default
+// plot size, so given no size a plot needs one of its own: ImPlot's default, in a row and in a
+// column it does not stretch across, or as much of it as there is room for. Given a width, as
+// stretched across a column, it fills it, and a size its style gives is kept. In a row the next
+// sibling starts after it, and in a column below it. ImPlot's default is the one its style holds.
+// The oracle is ImPlot's own plot begun at size 0, drawn in a frame of its own.
+TEST_F(XFramesQueueTest, PlotIsLaidOutAtImPlotsDefaultSizeUnlessGivenOne) {
+    // width and height are the size it is given or has room for, if any; otherwise ImPlot's default,
+    // which plotDefaultSize changes in ImPlot's style.
+    struct Case { const char* name; json containerStyle; json style; std::optional<float> width; std::optional<float> height;
+                  std::optional<ImVec2> plotDefaultSize = std::nullopt; };
+    const json row = {{"flexDirection", "row"}}, column = {{"width", 600}};
+    const json lowRow = {{"flexDirection", "row"}, {"height", 200}, {"alignItems", "flex-start"}};
+    for (const char* type : PlotTypes) {
+        for (const auto& c : {Case{"in a row", row, json::object(), std::nullopt, std::nullopt},
+                              Case{"in a column it does not stretch across", column, {{"alignSelf", "flex-start"}}, std::nullopt, std::nullopt},
+                              Case{"in a column narrower than it", {{"width", 250}}, {{"alignSelf", "flex-start"}}, 250.0f, std::nullopt},
+                              Case{"in a row lower than it", lowRow, json::object(), std::nullopt, 200.0f},
+                              Case{"stretched across a column", column, json::object(), 600.0f, std::nullopt},
+                              Case{"given a size", row, {{"width", 120}, {"height", 80}}, 120.0f, 80.0f},
+                              Case{"with ImPlot's default changed", row, json::object(), std::nullopt, std::nullopt, ImVec2(320, 240)}}) {
+            SCOPED_TRACE(std::string(type) + ", " + c.name);
+            auto& plotStyle = ImPlot::GetStyle();
+            const auto plotDefaultSize = plotStyle.PlotDefaultSize;
+            if (c.plotDefaultSize) plotStyle.PlotDefaultSize = *c.plotDefaultSize;
+            const auto defaultSize = DrawnByImGui([] { if (ImPlot::BeginPlot("##oracle", ImVec2(0, 0))) ImPlot::EndPlot(); }).item;
+            const json props = c.style.empty() ? json::object() : json{{"style", c.style}};
+            Publish({{0, {1}}, {1, {2}}, {2, {3, 4}}, {3, {}}, {4, {}}}, {
+                Create(2, "node", {{"style", c.containerStyle}}), Create(3, type, props),
+                Create(4, "unformatted-text", {{"text", "After"}})});
+            xf->m_frameScheduler.Invalidate(xframes::FrameReason::Imperative);
+            ASSERT_TRUE(xf->Render(900, 700));
+            auto* plot = ElementAt(3);
+            const auto* laidOut = plot->m_layoutNode->m_node;
+            const auto drawn = DrawnByImGui([&] {
+                plot->PreRender(xf.get()); plot->Render(xf.get(), std::nullopt); plot->PostRender(xf.get());
+            }).item;
+            // Yoga rounds layout to whole pixels.
+            EXPECT_NEAR(YGNodeLayoutGetWidth(laidOut), drawn.x, 1.0f) << "drawn at the width it is laid out with";
+            EXPECT_NEAR(YGNodeLayoutGetHeight(laidOut), drawn.y, 1.0f) << "drawn at the height it is laid out with";
+            EXPECT_NEAR(YGNodeLayoutGetWidth(laidOut), c.width.value_or(defaultSize.x), 1.0f) << "as wide as it is given or has room for, or else as ImPlot's default";
+            EXPECT_NEAR(YGNodeLayoutGetHeight(laidOut), c.height.value_or(defaultSize.y), 1.0f) << "as high as it is given or has room for, or else as ImPlot's default";
+            const auto* next = ElementAt(4)->m_layoutNode->m_node;
+            if (c.containerStyle.value("flexDirection", "") == "row") {
+                EXPECT_GE(YGNodeLayoutGetLeft(next), YGNodeLayoutGetLeft(laidOut) + YGNodeLayoutGetWidth(laidOut) - 0.5f)
+                    << "in a row the next sibling starts after it";
+            } else {
+                EXPECT_GE(YGNodeLayoutGetTop(next), YGNodeLayoutGetTop(laidOut) + YGNodeLayoutGetHeight(laidOut) - 0.5f)
+                    << "in a column the next sibling starts below it";
+            }
+            plotStyle.PlotDefaultSize = plotDefaultSize;
+            Publish({{0, {1}}, {1, {}}});
+        }
+    }
+}
+
+// ImPlot draws a side of 0 at its default plot size, over whatever is laid out after the plot, so a
+// plot whose box has a side of 0 draws nothing. Given a size, the same plot draws.
+TEST_F(XFramesQueueTest, PlotWithASideOfZeroDrawsNothing) {
+    struct Case { const char* name; json containerStyle; json style; bool draws; };
+    const json row = {{"flexDirection", "row"}};
+    for (const char* type : PlotTypes) {
+        for (const auto& c : {Case{"no height", json::object(), {{"height", 0}}, false},
+                              Case{"no width", row, {{"width", 0}}, false},
+                              Case{"a size", row, {{"width", 120}, {"height", 80}}, true}}) {
+            SCOPED_TRACE(std::string(type) + ", given " + c.name);
+            Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {
+                Create(2, "node", {{"style", c.containerStyle}}), Create(3, type, {{"style", c.style}})});
+            xf->m_frameScheduler.Invalidate(xframes::FrameReason::Imperative);
+            ASSERT_TRUE(xf->Render(900, 700));
+            auto* plot = ElementAt(3);
+            int vertices = 0;
+            DrawnByImGui([&] {
+                const auto* drawList = ImGui::GetWindowDrawList();
+                const int before = drawList->VtxBuffer.Size;
+                plot->PreRender(xf.get()); plot->Render(xf.get(), std::nullopt); plot->PostRender(xf.get());
+                vertices = drawList->VtxBuffer.Size - before;
+            });
+            EXPECT_EQ(vertices > 0, c.draws) << vertices << " vertices drawn";
+            Publish({{0, {1}}, {1, {}}});
+        }
+    }
+}
+
 // Where Yoga lays out a box is where it is drawn: a button inside is clicked at its laid-out centre.
 class BoxLayoutTest : public XFramesQueueTest {
 protected:

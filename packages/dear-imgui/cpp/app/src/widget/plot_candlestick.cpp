@@ -5,19 +5,7 @@
 #include "shared.h"
 #include "xframes.h"
 
-bool PlotCandlestick::HasCustomWidth() {
-    return false;
-}
-
-bool PlotCandlestick::HasCustomHeight() {
-    return false;
-}
-
-void PlotCandlestick::Render(XFrames* view, const std::optional<ImRect>& viewport) {
-    ImGui::PushID(m_id);
-
-    auto size = ImVec2(YGNodeLayoutGetWidth(m_layoutNode->m_node), YGNodeLayoutGetHeight(m_layoutNode->m_node));
-
+void PlotCandlestick::RenderPlot(const ImVec2& size) {
     // if (ImPlot::BeginPlot("plot", size, ImPlotFlags_NoMenus | ImPlotFlags_NoMouseText | ImPlotFlags_NoLegend | ImPlotFlags_NoTitle)) {
         // if (m_axisAutoFit) {
         //     ImPlot::SetupAxes("x","y", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
@@ -52,8 +40,6 @@ void PlotCandlestick::Render(XFrames* view, const std::optional<ImRect>& viewpor
 
         // ImPlot::EndPlot();
     // }
-
-    ImGui::PopID();
 };
 
 // todo: move to shared.h (figure out why it won't link...)

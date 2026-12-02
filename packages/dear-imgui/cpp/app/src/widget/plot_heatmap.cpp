@@ -3,19 +3,7 @@
 #include "widget/plot_heatmap.h"
 #include "xframes.h"
 
-bool PlotHeatmap::HasCustomWidth() {
-    return false;
-}
-
-bool PlotHeatmap::HasCustomHeight() {
-    return false;
-}
-
-void PlotHeatmap::Render(XFrames* view, const std::optional<ImRect>& viewport) {
-    ImGui::PushID(m_id);
-
-    auto size = ImVec2(YGNodeLayoutGetWidth(m_layoutNode->m_node), YGNodeLayoutGetHeight(m_layoutNode->m_node));
-
+void PlotHeatmap::RenderPlot(const ImVec2& size) {
     ImPlot::PushColormap(m_colormap);
 
     ImPlotFlags plotFlags = ImPlotFlags_NoMenus | ImPlotFlags_NoMouseText | ImPlotFlags_NoTitle;
@@ -45,8 +33,6 @@ void PlotHeatmap::Render(XFrames* view, const std::optional<ImRect>& viewport) {
     }
 
     ImPlot::PopColormap();
-
-    ImGui::PopID();
 };
 
 void PlotHeatmap::Patch(const json& widgetPatchDef, XFrames* view) {

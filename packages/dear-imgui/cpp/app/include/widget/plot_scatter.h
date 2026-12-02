@@ -1,9 +1,9 @@
 #include <cstdint>
 
 #include <implot.h>
-#include "styled_widget.h"
+#include "plot_widget.h"
 
-class PlotScatter final : public StyledWidget {
+class PlotScatter final : public PlotWidget {
 private:
     std::vector<double> m_xValues;
     std::vector<double> m_yValues;
@@ -65,10 +65,6 @@ public:
         return widget;
     }
 
-    bool HasCustomWidth() override;
-
-    bool HasCustomHeight() override;
-
     PlotScatter(
         XFrames* view,
         const int id,
@@ -76,7 +72,7 @@ public:
         const int dataPointsLimit,
         const std::string& xAxisLabel,
         const std::string& yAxisLabel,
-        std::optional<WidgetStyle>& style) : StyledWidget(view, id, style
+        std::optional<WidgetStyle>& style) : PlotWidget(view, id, style
             ) {
         m_type = "plot-scatter";
         m_axisAutoFit = axisAutoFit;
@@ -88,7 +84,7 @@ public:
         m_yValues.reserve(m_dataPointsLimit);
     }
 
-    void Render(XFrames* view, const std::optional<ImRect>& viewport) override;
+    void RenderPlot(const ImVec2& size) override;
 
     void Patch(const json& widgetPatchDef, XFrames* view) override;
 

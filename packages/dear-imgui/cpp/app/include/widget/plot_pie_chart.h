@@ -1,9 +1,9 @@
 #include <cstdint>
 
 #include <implot.h>
-#include "styled_widget.h"
+#include "plot_widget.h"
 
-class PlotPieChart final : public StyledWidget {
+class PlotPieChart final : public PlotWidget {
 private:
     std::vector<std::string> m_labels;
     std::vector<double> m_values;
@@ -50,17 +50,13 @@ public:
         return widget;
     }
 
-    bool HasCustomWidth() override;
-
-    bool HasCustomHeight() override;
-
     PlotPieChart(
         XFrames* view,
         const int id,
         const std::string& labelFormat,
         const double angle0,
         const bool normalize,
-        std::optional<WidgetStyle>& style) : StyledWidget(view, id, style
+        std::optional<WidgetStyle>& style) : PlotWidget(view, id, style
             ) {
         m_type = "plot-pie-chart";
         m_labelFormat = labelFormat;
@@ -68,7 +64,7 @@ public:
         m_normalize = normalize;
     }
 
-    void Render(XFrames* view, const std::optional<ImRect>& viewport) override;
+    void RenderPlot(const ImVec2& size) override;
 
     void Patch(const json& widgetPatchDef, XFrames* view) override;
 

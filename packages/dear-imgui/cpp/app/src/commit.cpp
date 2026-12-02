@@ -147,7 +147,8 @@ bool IsMeasuredElementType(const std::string& type) {
     static const std::unordered_set<std::string> types = {"di-button", "checkbox", "color-picker",
         "combo", "input-text", "multi-slider", "slider", "separator-text", "bullet-text", "unformatted-text",
         "disabled-text", "di-table", "virtual-table", "di-image", "clipped-multi-line-text-renderer", "separator", "progress-bar",
-        "color-indicator"};
+        "color-indicator", "plot-line", "plot-bar", "plot-scatter", "plot-histogram", "plot-heatmap", "plot-pie-chart",
+        "plot-candlestick"};
     return types.contains(type);
 }
 
