@@ -23,6 +23,7 @@
 #include <vector>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 
@@ -526,7 +527,13 @@ json ImGuiRenderer::GetResourceDiagnostics() {
 
 #ifndef __EMSCRIPTEN__
 bool ImGuiRenderer::LoadTextureFile(const std::string& url, Texture* texture) {
-    std::ifstream file(fmt::format("{}/{}", m_assetsBasePath, url), std::ios::binary | std::ios::ate);
+    // A path is UTF-8, as every string crossing the C ABI is, not the system code page. An
+    // absolute path is opened as is; any other is under the assets base path. No URL scheme is
+    // fetched: "https://..." is a missing file under the base.
+    const auto utf8Path = [](const std::string& text) { return std::filesystem::path(std::u8string(text.begin(), text.end())); };
+    const auto path = utf8Path(url);
+    std::ifstream file(path.is_absolute() ? path : utf8Path(fmt::format("{}/{}", m_assetsBasePath, url)),
+        std::ios::binary | std::ios::ate);
     if (!file) return false;
     const auto size = file.tellg();
     if (size <= 0 || size > std::numeric_limits<int>::max()) return false;

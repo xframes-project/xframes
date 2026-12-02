@@ -319,6 +319,35 @@ TEST_F(XFramesQueueTest, AllDesktopImageJobsDrainIncludingFailuresAndClippedElem
     EXPECT_EQ(xf->m_frameScheduler.GetState()["ownerCount"], 0);
 }
 
+// A patched url loads the new file; a patch carrying the same url does not load it again. A
+// patched width and height lay the image out at the new size. (These tests have no GL context,
+// so no file loads; xframes-core's rendered check loads one.)
+TEST_F(XFramesQueueTest, PatchedImageUrlLoadsTheNewFileAndAPatchedSizeLaysItOut) {
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {
+        Create(2, "node", {{"style", {{"flexDirection", "row"}}}}),
+        Create(3, "di-image", {{"url", "missing-first.png"}, {"width", 80}, {"height", 60}})});
+    const auto resources = [&] { return Node(xf->GetDiagnosticsState(), 3)["resources"]; };
+    const auto laidOut = [&] {
+        const auto* node = ElementAt(3)->m_layoutNode->m_node;
+        return std::pair{YGNodeLayoutGetWidth(node), YGNodeLayoutGetHeight(node)};
+    };
+    Frame();
+    EXPECT_EQ(resources()["queuedLoads"], 0);
+    EXPECT_TRUE(resources()["lastLoadFailed"]);
+    EXPECT_EQ(laidOut(), std::pair(80.0f, 60.0f));
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {Patch(3, {{"url", "missing-first.png"}, {"width", 40}, {"height", 30}})});
+    EXPECT_EQ(resources()["queuedLoads"], 0) << "the same url is not loaded again";
+    Frame();
+    EXPECT_EQ(laidOut(), std::pair(40.0f, 30.0f)) << "laid out at the patched size";
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {Patch(3, {{"url", "missing-second.png"}, {"width", 40}, {"height", 30}})});
+    EXPECT_EQ(resources()["queuedLoads"], 1) << "a new url is loaded";
+    Frame();
+    EXPECT_EQ(resources()["queuedLoads"], 0);
+    EXPECT_TRUE(resources()["lastLoadFailed"]);
+    Publish({{0, {1}}, {1, {}}}); Frame();
+    EXPECT_EQ(xf->m_frameScheduler.GetState()["ownerCount"], 0);
+}
+
 TEST_F(XFramesQueueTest, CanvasFileScriptsAndTextureCancellationAreSharedAcrossAllEngines) {
     const auto script = (std::filesystem::path(__FILE__).parent_path() / "fixtures/canvas-script.txt").string();
     for (const auto* type : {"di-js-canvas", "di-lua-canvas", "di-janet-canvas"}) {

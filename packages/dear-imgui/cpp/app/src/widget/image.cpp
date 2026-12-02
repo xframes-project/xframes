@@ -127,6 +127,37 @@ void Image::Render(XFrames* view, const std::optional<ImRect>& viewport) {
     }
 };
 
+void Image::Patch(const json& widgetPatchDef, XFrames* view) {
+    StyledWidget::Patch(widgetPatchDef, view);
+
+    // A new url loads its file. The old image is dropped at once, so a file that does not load
+    // shows nothing rather than the image the url no longer names. The same url is not reloaded:
+    // reloadImage does that.
+    if (widgetPatchDef.contains("url") && widgetPatchDef["url"].is_string()) {
+        auto url = widgetPatchDef["url"].template get<std::string>();
+        if (url != m_url) {
+            m_url = std::move(url);
+            if (view->m_renderer) view->m_renderer->RetireTexture(m_texture);
+            m_texture = {};
+#ifdef __EMSCRIPTEN__
+            {
+                // RequestImage cancels a fetch of the old url still in flight. One that has
+                // completed but is not yet shown is dropped here. (Not built or tested here.)
+                const std::lock_guard lock(m_completion->mutex);
+                m_completion->pending = false;
+                m_completion->data.clear();
+            }
+#endif
+            RequestImage();
+        }
+    }
+
+    if (const auto size = SizeOf(widgetPatchDef)) {
+        m_size = size;
+        YGNodeMarkDirty(m_layoutNode->m_node);
+    }
+}
+
 bool Image::HasInternalOps() {
     return true;
 }

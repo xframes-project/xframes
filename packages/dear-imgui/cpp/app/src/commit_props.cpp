@@ -117,15 +117,16 @@ void ValidateCommitProps(const std::string& type, const nlohmann::json& props, b
         if (type == "collapsing-header" || type == "tab-item" || type == "separator-text") String(props, "label", true);
         if (type == "tree-node") String(props, "itemId", true);
         if (type == "text-wrap") Check(props.contains("width") && Number(props["width"]), "width");
-        if (type == "di-image") {
-            String(props, "url", true);
-            // Relative/local paths are valid desktop assets. Validate using a base so
-            // the same portable shape is accepted without creating a fetch resource.
-            const auto base = ada::parse<ada::url>("file:///");
-            Check(bool(ada::parse<ada::url>(props["url"].get<std::string>(), &*base)), "url");
-            if (props.contains("width") && props.contains("height"))
-                Check(Number(props["width"]) && Number(props["height"]), "image width/height");
-        }
+        if (type == "di-image" && props.contains("width") && props.contains("height"))
+            Check(Number(props["width"]) && Number(props["height"]), "image width/height");
+    }
+    // An image's url is required when it is created and loaded when it is patched.
+    if (type == "di-image" && (create || props.contains("url"))) {
+        String(props, "url", true);
+        // Relative/local paths are valid desktop assets. Validate using a base so
+        // the same portable shape is accepted without creating a fetch resource.
+        const auto base = ada::parse<ada::url>("file:///");
+        Check(bool(ada::parse<ada::url>(props["url"].get<std::string>(), &*base)), "url");
     }
     if (type == "di-window") {
         if (props.contains("title") && (create || !props["title"].is_null())) String(props, "title");

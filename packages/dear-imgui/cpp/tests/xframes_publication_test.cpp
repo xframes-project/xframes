@@ -117,6 +117,12 @@ TEST_F(XFramesTest, PublicationValidatesEntireCandidateBeforeApplyingAPrefix) {
     for (const auto& [operation, code] : invalid)
         Reject(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2), Patch(1, {{"style", {{"width", 123}}}}), operation}), code, 2);
 }
+// An image's url is checked when it is patched, as when it is created, since a patch loads it.
+TEST_F(XFramesTest, PublicationValidatesAPatchedImageUrl) {
+    Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(1), Create(2, "di-image", {{"url", "first.png"}})});
+    for (const auto& url : {json(42), json(nullptr), json("http://")})
+        Reject(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Patch(2, {{"url", url}})}), "invalid_props", 0);
+}
 // ImGui pushes a style variable only in its own shape, one float or a pair, and a widget pops as
 // many as it holds, so a value of the wrong shape would pop a variable the widget never pushed.
 TEST_F(XFramesTest, PublicationRejectsAStyleVarOfTheWrongShape) {

@@ -29,6 +29,12 @@ private:
     WasmFetches m_fetches;
 #endif
     void RequestImage();
+    // A width and a height together, on create or patch, are the size it is laid out and drawn at.
+    static std::optional<ImVec2> SizeOf(const json& def) {
+        if (!def.contains("width") || !def.contains("height") || !def["width"].is_number() || !def["height"].is_number())
+            return std::nullopt;
+        return ImVec2(def["width"].template get<float>(), def["height"].template get<float>());
+    }
 
 public:
     static std::unique_ptr<Image> makeWidget(const json& widgetDef, std::optional<WidgetStyle> maybeStyle, XFrames* view) {
@@ -42,16 +48,7 @@ public:
         // URL shape is validated by the shared transaction preflight. Relative
         // asset paths are resolved by the existing backend resource loader.
 
-        std::optional<ImVec2> size;
-
-        if (widgetDef.contains("width") && widgetDef.contains("height")) {
-            const auto w = widgetDef["width"].template get<float>();
-            const auto h = widgetDef["height"].template get<float>();
-
-            size.emplace(ImVec2(w,h));
-        }
-
-        return std::make_unique<Image>(view, id, url, size, maybeStyle);
+        return std::make_unique<Image>(view, id, url, SizeOf(widgetDef), maybeStyle);
     }
 
     bool HasCustomWidth() override;
@@ -61,6 +58,7 @@ public:
     Image(XFrames* view, int id, const std::string& url, const std::optional<ImVec2>& size, std::optional<WidgetStyle>& style);
     ~Image();
     void PrepareFrame(XFrames* view) override;
+    void Patch(const json& widgetPatchDef, XFrames* view) override;
     json GetResourceDiagnostics() const override;
 
     void Render(XFrames* view, const std::optional<ImRect>& viewport) override;

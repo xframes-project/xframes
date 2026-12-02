@@ -155,6 +155,10 @@ Renders a filled colored shape via `ImDrawList` across its laid-out box: a rect 
 
 Wraps `ImGui::ProgressBar`. Simple props-only widget (no imperative handle). Props: `fraction` (0.0–1.0), `overlay` (optional text displayed on top of the bar, e.g. "75%"). Uses Yoga layout width; height is auto-measured from font size + frame padding.
 
+## Image Widget
+
+Draws a texture with `ImDrawList::AddImage` at the top left of its box. Props: `url` (required; checked as a URL relative to `file:///` on create and patch), `width` and `height` (together: the size it is measured and drawn at; without them it measures to the space offered, 0 high in a column, so give both). On desktop `url` is a file, not fetched: an absolute path is opened as is, any other under the renderer's assets base path (`assets` in the working directory for the C ABI), read as UTF-8. Web fetches it. A patched `url` drops the texture at once and loads the new one; the same `url` is not reloaded, which the `reloadImage` operation does. Diagnostics report `loadedTextures`, `queuedLoads` and `lastLoadFailed`. No events.
+
 ## InputText Widget
 
 Uses `imgui_stdlib.h` for `std::string`-based input — no buffer size limits or manual buffer management. Supports optional props: `multiline` (renders `InputTextMultiline`), `password` (`ImGuiInputTextFlags_Password`), `readOnly` (`ImGuiInputTextFlags_ReadOnly`), `numericOnly` (`ImGuiInputTextFlags_CharsDecimal`). Flags are per-instance (not static) to avoid sharing state across widget instances.
