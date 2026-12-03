@@ -75,6 +75,31 @@ TEST_F(XFramesQueueTest, PlotLinePatchAdoptsAxisScales) {
     Frame();
 }
 
+// xframes-core#73: a null item in plot-line's setData leaves its series as it is, so one series can be
+// sent whole without the others; diagnostics report each series. Core requires the feature.
+TEST_F(XFramesQueueTest, PlotLineSetDataSkipsNullSeries) {
+    const auto features = xf->GetCommitState()["commitFeatures"];
+    EXPECT_NE(std::find(features.begin(), features.end(), "lineSeriesByPosition"), features.end());
+    const json series = json::array({{{"label", "A"}}, {{"label", "B"}}, {{"label", "C"}}});
+    Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "plot-line", {{"series", series}})});
+    const auto points = [](int from, int count) {
+        json data = json::array();
+        for (int i = from; i < from + count; ++i) data.push_back({{"x", i}, {"y", i}});
+        return json{{"data", data}};
+    };
+    Internal(2, {{"op", "setData"}, {"series", json::array({points(0, 1), points(10, 2), points(20, 3)})}});
+    Internal(2, {{"op", "setData"}, {"series", json::array({nullptr, points(30, 1)})}});
+    const auto state = Node(xf->GetDiagnosticsState(), 2)["state"];
+    EXPECT_EQ(state["seriesCount"], 3);
+    EXPECT_EQ(state["pointCount"], 5);
+    EXPECT_EQ(state["series"][0], (json{{"label", "A"}, {"count", 1}, {"firstX", 0}, {"lastX", 0}}));
+    EXPECT_EQ(state["series"][1], (json{{"label", "B"}, {"count", 1}, {"firstX", 30}, {"lastX", 30}}));
+    EXPECT_EQ(state["series"][2], (json{{"label", "C"}, {"count", 3}, {"firstX", 20}, {"lastX", 22}}));
+    Internal(2, {{"op", "setData"}, {"series", json::array({json{{"data", json::array()}}})}});
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 2)["state"]["series"][0], (json{{"label", "A"}, {"count", 0}, {"firstX", nullptr}, {"lastX", nullptr}}));
+    Frame();
+}
+
 TEST_F(XFramesQueueTest, PublicationPreservesImperativeDataAndDestroysSubjects) {
     xf->SetDiagnosticsEnabled(true);
     Publish({{0, {1}}, {1, {2, 3}}, {2, {}}, {3, {}}},

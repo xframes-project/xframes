@@ -278,7 +278,7 @@ json XFrames::GetCommitState() {
     json state = {{"schemaVersion", 2}, {"surfaceId", 0}, {"initialized", !m_runtimeDisposed}, {"nativeSequence", std::to_string(m_nativeSequence)},
         {"nativeRevision", std::to_string(m_nativeRevision)},
         {"surfaceStatus", m_runtimeDisposed ? "disposed" : m_surfaceQuarantined ? "quarantined" : "healthy"}, {"managedCount", m_publicationOwnedIds.size()},
-        {"commitFeatures", json::array({"changedChildLists", "controlledValues"})}};
+        {"commitFeatures", json::array({"changedChildLists", "controlledValues", "lineSeriesByPosition"})}};
     if (m_diagnosticsEnabled.load(std::memory_order_relaxed)) state["lastTransaction"] = m_lastCommitDiagnostics;
     return state;
 }

@@ -36,9 +36,15 @@ private:
 public:
     json GetDiagnosticsState() const {
         size_t points = 0;
-        for (const auto& series : m_series) points += series.xValues.size();
+        json series = json::array();
+        for (const auto& s : m_series) {
+            points += s.xValues.size();
+            series.push_back({{"label", s.label}, {"count", s.xValues.size()},
+                {"firstX", s.xValues.empty() ? json(nullptr) : json(s.xValues.front())},
+                {"lastX", s.xValues.empty() ? json(nullptr) : json(s.xValues.back())}});
+        }
         return {{"seriesCount", m_series.size()}, {"pointCount", points}, {"pointsLimit", m_dataPointsLimit},
-            {"xAxisScale", m_xAxisScale}, {"yAxisScale", m_yAxisScale}};
+            {"xAxisScale", m_xAxisScale}, {"yAxisScale", m_yAxisScale}, {"series", series}};
     }
 
     static std::unique_ptr<PlotLine> makeWidget(const json& widgetDef, std::optional<WidgetStyle> maybeStyle, XFrames* view) {
@@ -181,10 +187,12 @@ public:
         s.yValues.push_back(y);
     }
 
+    // Replaces the points of each series by index. A null item leaves its series as it is, so one
+    // series can be sent whole without the others.
     void SetData(const json& seriesData) {
         for (auto& [key, item] : seriesData.items()) {
             int idx = std::stoi(key);
-            if (idx < 0 || idx >= static_cast<int>(m_series.size())) continue;
+            if (idx < 0 || idx >= static_cast<int>(m_series.size()) || item.is_null()) continue;
             auto& s = m_series[idx];
             s.xValues.clear();
             s.yValues.clear();
