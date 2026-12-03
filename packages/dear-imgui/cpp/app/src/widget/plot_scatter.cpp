@@ -34,6 +34,12 @@ void PlotScatter::RenderPlot(const ImVec2& size) {
 void PlotScatter::Patch(const json& widgetPatchDef, XFrames* view) {
     StyledWidget::Patch(widgetPatchDef, view);
 
+    if (widgetPatchDef.contains("dataPointsLimit")) {
+        m_dataPointsLimit = widgetPatchDef["dataPointsLimit"].template get<int>();
+        KeepNewest(m_xValues, m_dataPointsLimit);
+        KeepNewest(m_yValues, m_dataPointsLimit);
+    }
+
     if (widgetPatchDef.contains("axisAutoFit")) {
         const auto axisAutoFit = widgetPatchDef["axisAutoFit"].template get<bool>();
         SetAxesAutoFit(axisAutoFit);

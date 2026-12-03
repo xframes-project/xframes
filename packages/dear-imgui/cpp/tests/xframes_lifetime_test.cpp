@@ -27,6 +27,54 @@ TEST_F(XFramesQueueTest, ApplicationDiagnosticsReportRetainedHistoryAndMapOverla
     EXPECT_EQ(map["lastOverlayRadiusMeters"], 30);
 }
 
+// #72: a patched limit is adopted; a lower one drops the oldest points at once.
+TEST_F(XFramesQueueTest, PlotPatchAdoptsDataPointsLimitAndKeepsTheNewestPoints) {
+    const json three = {{"dataPointsLimit", 3}};
+    Publish({{0, {1}}, {1, {2, 3, 4, 5, 6}}, {2, {}}, {3, {}}, {4, {}}, {5, {}}, {6, {}}}, {Create(2, "plot-line", three), Create(3, "plot-scatter", three), Create(4, "plot-bar", three),
+        Create(5, "plot-histogram", three), Create(6, "plot-candlestick", three)});
+    const auto append = [&](int from, int to) {
+        for (int i = from; i < to; ++i) {
+            for (int id : {2, 3, 4}) Internal(id, {{"op", "appendData"}, {"x", i}, {"y", i}});
+            Internal(5, {{"op", "appendData"}, {"value", i}});
+        }
+    };
+    json candles = json::array();
+    for (int i = 0; i < 3; ++i) candles.push_back({{"date", i}, {"open", i}, {"close", i}, {"low", i}, {"high", i}});
+    append(0, 3); Internal(6, {{"op", "setData"}, {"data", candles}});
+    const auto patchAll = [&](int limit) {
+        const json props = {{"dataPointsLimit", limit}};
+        Publish({{0, {1}}, {1, {2, 3, 4, 5, 6}}, {2, {}}, {3, {}}, {4, {}}, {5, {}}, {6, {}}},
+            {Patch(2, props), Patch(3, props), Patch(4, props), Patch(5, props), Patch(6, props)});
+    };
+    const auto expectAll = [&](int count, int limit) {
+        const auto state = xf->GetDiagnosticsState();
+        for (int id : {2, 3, 5, 6}) {
+            // The candlestick has no append; it keeps the two candles the first patch left it.
+            EXPECT_EQ(Node(state, id)["state"]["pointCount"], id == 6 ? 2 : count) << id;
+            EXPECT_EQ(Node(state, id)["state"]["pointsLimit"], limit) << id;
+        }
+        EXPECT_EQ(Node(state, 4)["state"]["series"][0]["count"], count);
+        EXPECT_EQ(Node(state, 4)["state"]["limit"], limit);
+    };
+    patchAll(2); expectAll(2, 2);
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 4)["state"]["series"][0]["firstX"], 1);
+    patchAll(5); append(3, 7); expectAll(5, 5);
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 4)["state"]["series"][0]["firstX"], 2);
+    Frame();
+}
+
+// #72: plot-line's axis scales are adopted by a patch, not only at creation.
+TEST_F(XFramesQueueTest, PlotLinePatchAdoptsAxisScales) {
+    Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "plot-line")});
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 2)["state"]["xAxisScale"], 0);
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 2)["state"]["yAxisScale"], 0);
+    Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Patch(2, {{"xAxisScale", 2}, {"yAxisScale", 3}})});
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 2)["state"]["xAxisScale"], 2);
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 2)["state"]["yAxisScale"], 3);
+    Internal(2, {{"op", "appendData"}, {"x", 1}, {"y", 1}});
+    Frame();
+}
+
 TEST_F(XFramesQueueTest, PublicationPreservesImperativeDataAndDestroysSubjects) {
     xf->SetDiagnosticsEnabled(true);
     Publish({{0, {1}}, {1, {2, 3}}, {2, {}}, {3, {}}},

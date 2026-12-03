@@ -49,6 +49,21 @@ void PlotLine::RenderPlot(const ImVec2& size) {
 void PlotLine::Patch(const json& widgetPatchDef, XFrames* view) {
     StyledWidget::Patch(widgetPatchDef, view);
 
+    if (widgetPatchDef.contains("dataPointsLimit")) {
+        m_dataPointsLimit = widgetPatchDef["dataPointsLimit"].template get<int>();
+        for (auto& s : m_series) {
+            KeepNewest(s.xValues, m_dataPointsLimit);
+            KeepNewest(s.yValues, m_dataPointsLimit);
+        }
+    }
+
+    if (widgetPatchDef.contains("xAxisScale")) {
+        m_xAxisScale = widgetPatchDef["xAxisScale"].template get<int>();
+    }
+    if (widgetPatchDef.contains("yAxisScale")) {
+        m_yAxisScale = widgetPatchDef["yAxisScale"].template get<int>();
+    }
+
     if (widgetPatchDef.contains("xAxisDecimalDigits") && widgetPatchDef.contains("yAxisDecimalDigits")) {
         const auto xAxisDecimalDigits = widgetPatchDef["xAxisDecimalDigits"].template get<int>();
         const auto yAxisDecimalDigits = widgetPatchDef["yAxisDecimalDigits"].template get<int>();

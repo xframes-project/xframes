@@ -21,6 +21,10 @@ private:
     std::string m_legendLabel = "histogram";
 
 public:
+    json GetDiagnosticsState() const {
+        return {{"pointCount", m_values.size()}, {"pointsLimit", m_dataPointsLimit}};
+    }
+
     static std::unique_ptr<PlotHistogram> makeWidget(const json& widgetDef, std::optional<WidgetStyle> maybeStyle, XFrames* view) {
         auto id = widgetDef["id"].template get<int>();
         bool axisAutoFit = false;

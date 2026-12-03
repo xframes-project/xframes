@@ -57,6 +57,14 @@ void PlotBar::RenderPlot(const ImVec2& size) {
 void PlotBar::Patch(const json& widgetPatchDef, XFrames* view) {
     StyledWidget::Patch(widgetPatchDef, view);
 
+    if (widgetPatchDef.contains("dataPointsLimit")) {
+        m_dataPointsLimit = widgetPatchDef["dataPointsLimit"].template get<int>();
+        for (auto& s : m_series) {
+            KeepNewest(s.xValues, m_dataPointsLimit);
+            KeepNewest(s.yValues, m_dataPointsLimit);
+        }
+    }
+
     if (widgetPatchDef.contains("axisAutoFit")) {
         const auto axisAutoFit = widgetPatchDef["axisAutoFit"].template get<bool>();
         SetAxesAutoFit(axisAutoFit);

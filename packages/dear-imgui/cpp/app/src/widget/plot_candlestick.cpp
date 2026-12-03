@@ -122,6 +122,11 @@ void PlotCandlestick::RenderPlotCandlestick() {
 void PlotCandlestick::Patch(const json& widgetPatchDef, XFrames* view) {
     StyledWidget::Patch(widgetPatchDef, view);
 
+    if (widgetPatchDef.contains("dataPointsLimit")) {
+        m_dataPointsLimit = widgetPatchDef["dataPointsLimit"].template get<int>();
+        for (auto* values : {&m_dates, &m_opens, &m_closes, &m_lows, &m_highs}) KeepNewest(*values, m_dataPointsLimit);
+    }
+
     if (widgetPatchDef.contains("axisAutoFit")) {
         const auto axisAutoFit = widgetPatchDef["axisAutoFit"].template get<bool>();
         SetAxesAutoFit(axisAutoFit);

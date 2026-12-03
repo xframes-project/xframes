@@ -45,6 +45,10 @@ private:
     std::string m_legendLabel = "candlestick";
 
 public:
+    json GetDiagnosticsState() const {
+        return {{"pointCount", m_dates.size()}, {"pointsLimit", m_dataPointsLimit}};
+    }
+
     static std::unique_ptr<PlotCandlestick> makeWidget(const json& widgetDef, std::optional<WidgetStyle> maybeStyle, XFrames* view) {
         auto id = widgetDef["id"].template get<int>();
         bool axisAutoFit = false;
