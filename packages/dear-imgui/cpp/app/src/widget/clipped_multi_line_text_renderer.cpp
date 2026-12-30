@@ -32,4 +32,35 @@ void ClippedMultiLineTextRenderer::Patch(const json& widgetPatchDef, XFrames* vi
     if (widgetPatchDef.contains("numberOfLines") && widgetPatchDef["numberOfLines"].is_number_unsigned()) {
         SetNumberOfLines(widgetPatchDef["numberOfLines"].template get<int>());
     }
+
+    if (widgetPatchDef.contains("linesLimit") && widgetPatchDef["linesLimit"].is_number_unsigned()) {
+        SetLinesLimit(widgetPatchDef["linesLimit"].template get<int>());
+    }
+};
+
+bool ClippedMultiLineTextRenderer::HasInternalOps() {
+    return true;
+};
+
+void ClippedMultiLineTextRenderer::HandleInternalOp(const json& opDef) {
+    if (!opDef.contains("op") || !opDef["op"].is_string() || !opDef.contains("text") || !opDef["text"].is_string()) return;
+
+    const auto op = opDef["op"].template get<std::string>();
+    const auto text = opDef["text"].template get<std::string>();
+
+    // By length: a NUL in the text does not end it.
+    if (op == "setText") {
+        SetData(text.data(), text.data() + text.size());
+    } else if (op == "appendText") {
+        AppendText(text.data(), text.data() + text.size());
+    }
+};
+
+json ClippedMultiLineTextRenderer::GetDiagnosticsState() const {
+    const int lines = m_lineOffsets.Size;
+    const char* buf = m_textBuffer.begin();
+    const std::string lastLine = lines == 0 ? std::string() : std::string(buf + m_lineOffsets[lines - 1], m_textBuffer.end());
+
+    return {{"byteCount", m_textBuffer.size()}, {"lineCount", lines}, {"linesLimit", m_linesLimit},
+        {"numberOfLines", m_numberOfLines}, {"lastLine", lastLine}};
 };

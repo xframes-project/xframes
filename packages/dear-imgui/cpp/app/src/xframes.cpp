@@ -245,7 +245,7 @@ json XFrames::BuildDiagnosticsStateUnlocked() {
         if (auto* plot = dynamic_cast<PlotCandlestick*>(element.get())) record["state"] = plot->GetDiagnosticsState();
         if (auto* map = dynamic_cast<MapView*>(element.get())) record["state"] = map->GetDiagnosticsState();
         if (auto* text = dynamic_cast<ClippedMultiLineTextRenderer*>(element.get()))
-            record["state"] = {{"byteCount", text->m_textBuffer.size()}, {"lineCount", text->m_lineOffsets.Size}};
+            record["state"] = text->GetDiagnosticsState();
         if (auto* table = dynamic_cast<VirtualTable*>(element.get())) record["state"] = table->GetDiagnosticsState();
         if (auto* input = dynamic_cast<InputText*>(element.get())) record["state"] = {{"value", input->m_value}};
         if (auto* table = dynamic_cast<Table*>(element.get())) {
