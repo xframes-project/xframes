@@ -130,7 +130,7 @@ The Table widget supports sorting, per-column filtering, row selection, column r
 
 ## PlotBar Widget
 
-Wraps `ImPlot::PlotBars`. Same data model as PlotLine: parallel `double` vectors for X (positions) and Y (heights). Props: `axisAutoFit`, `dataPointsLimit`. Internal ops: `setData` (array of `{x, y}`), `appendData` (single `x, y`), `resetData`, `setAxesAutoFit`. The `setData` op accepts a JSON array of `{x, y}` objects. Existing `appendDataToPlotLine` and `resetPlotData` on `WidgetRegistrationService` can be reused since they send generic ops by widget ID; `setPlotBarData` is the dedicated batch setter.
+Wraps `ImPlot::PlotBars`. Parallel `double` vectors for X (positions) and Y (heights). Props: `axisAutoFit`, `dataPointsLimit`. Internal ops: `setData` (array of `{x, y}`), `appendData` (single `x, y`), `resetData`, `setAxesAutoFit`. The `setData` op accepts a JSON array of `{x, y}` objects. `setPlotBarData` is the dedicated batch setter on `WidgetRegistrationService`.
 
 ## PlotScatter Widget
 
