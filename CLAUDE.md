@@ -81,7 +81,7 @@ Element → Widget → StyledWidget → (Button, Checkbox, InputText, Table, Win
 - **`LayoutNode`** (`element/layout_node.h/.cpp`) — Wraps a Yoga `YGNodeRef`. Translates JSON style definitions into Yoga flexbox API calls.
 
 **Key patterns:**
-- **Reactive operation delivery**: Native operations are published through an RPP `serialized_replay_subject<ElementOpDef>`. Handlers mutate retained state under the element/hierarchy mutexes while the renderer reads that state from its render thread. A replay subject serializes delivery but is not itself a durable operation log.
+- **Reactive operation delivery**: Native operations are published through an RPP `serialized_replay_subject<ElementOpDef>`. Handlers mutate retained state under the element/hierarchy mutexes while the renderer reads that state from its render thread. A replay subject serializes delivery but is not itself a durable operation log. Widget operations (`DeliverElementInternalOp`) do not pass through a subject: each is handed to its widget at once, under the commit and element locks, and an operation for a node that is not alive is ignored (xframes-core ADR 0018).
 - **JSON as API contract**: All element definitions, patches, styles, and font configs cross the C++/JS boundary as JSON strings (nlohmann/json).
 - **Per-state styling**: Widgets support base/hover/active/disabled style variants for both Yoga layout and ImGui color/stylevar overrides.
 

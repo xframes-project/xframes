@@ -34,7 +34,7 @@ setTimeout(() => {
       for (;;) {
         const frame = JSON.parse(native.getDiagnostics());
         if (frame.coveredGeneration && BigInt(frame.coveredGeneration) >= BigInt(target)
-            && frame.elementCount === 0 && frame.internalSubjectCount === 0) break;
+            && frame.elementCount === 0) break;
         if (performance.now() > deadline) throw new Error("Populated App unmount did not reach an empty native frame");
         await new Promise(resolve => setTimeout(resolve, 20));
       }

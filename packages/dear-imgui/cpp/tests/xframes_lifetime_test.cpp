@@ -79,40 +79,65 @@ TEST_F(XFramesQueueTest, PlotLinePatchAdoptsAxisScales) {
     Frame();
 }
 
-TEST_F(XFramesQueueTest, PublicationPreservesImperativeDataAndDestroysSubjects) {
+TEST_F(XFramesQueueTest, PublicationPreservesImperativeDataAndIgnoresOperationsToDestroyedWidgets) {
     xf->SetDiagnosticsEnabled(true);
     Publish({{0, {1}}, {1, {2, 3}}, {2, {}}, {3, {}}},
         {Create(2, "plot-bar", {{"series", json::array({{{"label", "A"}}, {{"label", "B"}}})}}), Create(3, "di-table", TableProps())});
     Internal(2, {{"op", "appendSeriesData"}, {"seriesIndex", 1}, {"x", 42}, {"y", 100}});
     Internal(3, {{"op", "setData"}, {"data", json::array({{{"v", 42}}})}});
     auto state = xf->GetDiagnosticsState();
-    EXPECT_EQ(state["internalSubjectCount"], 2);
     EXPECT_EQ(Node(state, 2)["state"]["series"][1]["lastX"], 42);
     EXPECT_EQ(Node(state, 3)["state"]["rowCount"], 1);
     EXPECT_GT(Node(state, 2)["lastInternalOpMs"].get<double>(), 0);
     EXPECT_EQ(Publish({{0, {1}}, {1, {}}}).destroyedIds, (std::vector<int>{2, 3}));
-    Internal(2, {{"op", "appendData"}, {"x", 43}, {"y", 0}});
-    EXPECT_EQ(xf->GetDiagnosticsState()["internalSubjectCount"], 0);
+    EXPECT_FALSE(xf->DeliverElementInternalOp(2, json{{"op", "appendData"}, {"x", 43}, {"y", 0}}));
     EXPECT_FALSE(xf->IsElementAlive(2));
 }
-TEST_F(XFramesQueueTest, XF_LIFE_005_SameIdMovePreservesExactWidgetsSubjectsAndPopulatedData) {
+// #80 (ADR 0018 item 4 in xframes-core): an operation reaches its widget at once, as the value the
+// caller parsed, under the commit and element locks; no per-widget subject holds it or a copy.
+TEST_F(XFramesQueueTest, WidgetOperationsReachTheWidgetDirectlyUnderTheCommitAndElementLocks) {
+    std::vector<const json*> received; bool locked = false;
+    RegisterOperationProbe("di-button", [&](const json& op) { received.push_back(&op); locked = OperationLocksHeld(); });
+    Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "di-button")});
+    const json op = {{"op", "probe"}};
+    EXPECT_TRUE(xf->DeliverElementInternalOp(2, op));
+    EXPECT_EQ(received, std::vector<const json*>{&op}); EXPECT_TRUE(locked);
+    EXPECT_FALSE(xf->GetDiagnosticsState().contains("internalSubjectCount"));
+    // A destroyed widget's operations are ignored, and reported as not delivered; the widget that
+    // reuses its ID gets only its own.
+    Publish({{0, {1}}, {1, {}}});
+    received.clear(); EXPECT_FALSE(xf->DeliverElementInternalOp(2, op)); EXPECT_TRUE(received.empty());
+    Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "di-button")});
+    EXPECT_TRUE(xf->DeliverElementInternalOp(2, op)); EXPECT_EQ(received.size(), 1);
+}
+// #80: a widget's exception reaches DeliverElementInternalOp's caller, which xf_element_op reports;
+// the bindings' string form, called from C exports, prints it instead. The locks are released.
+TEST_F(XFramesQueueTest, WidgetOperationFailureReachesTheCallerOrIsPrintedForTheBindings) {
+    RegisterOperationProbe("di-button", [](const json&) { throw std::runtime_error("injected operation failure"); });
+    Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "di-button")});
+    EXPECT_THROW(xf->DeliverElementInternalOp(2, json{{"op", "fail"}}), std::runtime_error);
+    EXPECT_NO_THROW(Internal(2, {{"op", "fail"}}));
+    EXPECT_TRUE(OperationLocksFree());
+    EXPECT_EQ(Publish({{0, {1}}, {1, {}}}).destroyedIds, (std::vector<int>{2}));
+}
+TEST_F(XFramesQueueTest, XF_LIFE_005_SameIdMovePreservesExactWidgetsAndPopulatedData) {
     Publish({{0, {1}}, {1, {2, 3}}, {2, {4, 5}}, {3, {}}, {4, {}}, {5, {}}},
         {Create(2), Create(3), Create(4, "plot-bar"), Create(5, "di-table", TableProps())});
     Internal(4, {{"op", "appendData"}, {"x", 42}, {"y", 7}});
     Internal(5, {{"op", "setData"}, {"data", json::array({{{"v", 19}}})}});
     auto plot = ElementAt(4), table = ElementAt(5); auto yoga = plot->m_layoutNode->m_node;
-    auto subject = CopyInternalSubject(4); auto tableSubject = CopyInternalSubject(5);
     const auto before = xf->GetDiagnosticsState();
     // Receiving assignment precedes detachment in the envelope.
     const auto result = Publish({{0, {1}}, {1, {2, 3}}, {3, {5, 4}}, {2, {}}, {4, {}}, {5, {}}});
     EXPECT_TRUE(result.destroyedIds.empty()); EXPECT_EQ(ElementAt(4), plot); EXPECT_EQ(ElementAt(5), table);
     EXPECT_EQ(plot->m_layoutNode->m_node, yoga);
-    EXPECT_EQ(CopyInternalSubject(4).get_disposable(), subject.get_disposable());
-    EXPECT_EQ(CopyInternalSubject(5).get_disposable(), tableSubject.get_disposable());
     const auto after = xf->GetDiagnosticsState();
     EXPECT_EQ(Node(after, 4)["state"], Node(before, 4)["state"]); EXPECT_EQ(Node(after, 5)["state"], Node(before, 5)["state"]);
     EXPECT_EQ(Node(after, 2)["yogaChildren"], json::array()); EXPECT_EQ(Node(after, 3)["yogaChildren"], json::array({5, 4}));
-    EXPECT_EQ(Node(after, 4)["yogaParent"], 3); EXPECT_EQ(after["internalSubjectCount"], 2);
+    EXPECT_EQ(Node(after, 4)["yogaParent"], 3);
+    // Operations still reach the moved widgets.
+    Internal(4, {{"op", "appendData"}, {"x", 43}, {"y", 8}});
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 4)["state"]["series"][0]["lastX"], 43);
     Frame();
 }
 TEST_F(XFramesQueueTest, PublicationMovesSurvivingDescendantsOutOfRemovedAncestors) {
@@ -124,15 +149,14 @@ TEST_F(XFramesQueueTest, PublicationMovesSurvivingDescendantsOutOfRemovedAncesto
     EXPECT_EQ(Node(xf->GetDiagnosticsState(), 5)["state"]["series"][0]["lastX"], 21); Frame();
     EXPECT_EQ(Publish().destroyedIds, (std::vector<int>{5, 3, 1})); AssertEmpty();
 }
-TEST_F(XFramesQueueTest, PublicationDelayedSubjectCannotTargetAReusedNativeId) {
+TEST_F(XFramesQueueTest, PublicationReusedNativeIdStartsWithoutTheOldWidgetsOperations) {
     Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "plot-bar")});
-    auto old = CopyInternalSubject(2);
     Internal(2, {{"op", "appendData"}, {"x", 1}, {"y", 2}});
     EXPECT_EQ(Publish({{0, {1}}, {1, {}}}).destroyedIds, (std::vector<int>{2}));
     Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "plot-bar")});
     Internal(2, {{"op", "appendData"}, {"x", 10}, {"y", 20}});
-    old.get_observer().on_next({{"op", "appendData"}, {"x", 99}, {"y", 99}});
-    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 2)["state"]["series"][0]["lastX"], 10);
+    const auto series = Node(xf->GetDiagnosticsState(), 2)["state"]["series"][0];
+    EXPECT_EQ(series["count"], 1); EXPECT_EQ(series["lastX"], 10);
 }
 TEST_F(XFramesQueueTest, PublicationGuardedNullRemovalPreservesWidgetData) {
     Publish({{0, {1}}, {1, {2, 3}}, {2, {}}, {3, {}}}, {Create(2, "plot-bar"), Create(3, "di-table", TableProps())});
@@ -231,7 +255,7 @@ TEST_F(XFramesQueueTest, PublicationVisibilityLocksExcludeCoordinatedReaderAndRe
     const auto result = writer.get(); EXPECT_EQ(result.status, "applied");
     EXPECT_EQ(result.destroyedIds, (std::vector<int>{2, 4}));
     const auto state = reader.get(); render.get();
-    EXPECT_EQ(state["elementCount"], 3); EXPECT_EQ(state["internalSubjectCount"], 0);
+    EXPECT_EQ(state["elementCount"], 3);
     EXPECT_EQ(Node(state, 1)["children"], json::array({3, 5})); EXPECT_EQ(Node(state, 1)["yogaChildren"], json::array({3, 5}));
     EXPECT_TRUE(Node(state, 2).is_null()); EXPECT_TRUE(Node(state, 4).is_null());
     EXPECT_EQ(YGNodeStyleGetWidth(ElementAt(1)->m_layoutNode->m_node).value, 400);
@@ -553,7 +577,6 @@ TEST(MapWorkerTest, QueueIsBoundedAndCancellationReleasesQueuedLifetimesWithoutJ
 TEST_F(XFramesQueueTest, RuntimeDisposalClosesResourcesWithoutInventingARevision) {
     Publish({{0, {1}}, {1, {2, 3, 4}}, {2, {}}, {3, {}}, {4, {}}}, {
         Create(2, "di-image", {{"url", "missing-on-shutdown.png"}}), Create(3, "di-js-canvas"), Create(4, "map-view")});
-    auto oldSubject = CopyInternalSubject(3);
     auto complete = MapProgressCompletion(4);
     complete(); Frame();
     auto late = MapProgressCompletion(4);
@@ -566,11 +589,10 @@ TEST_F(XFramesQueueTest, RuntimeDisposalClosesResourcesWithoutInventingARevision
     EXPECT_EQ(xf->GetCommitState()["surfaceStatus"], "disposed");
     EXPECT_EQ(xf->GetDiagnosticsState()["elementCount"], 0);
     EXPECT_EQ(xf->GetDiagnosticsState()["hierarchyCount"], 1);
-    EXPECT_EQ(xf->GetDiagnosticsState()["internalSubjectCount"], 0);
     EXPECT_EQ(xf->m_frameScheduler.GetState()["ownerCount"], 0);
     EXPECT_EQ(xf->m_frameScheduler.GetStatus(), xframes::FrameScheduler::Status::Disposed);
     EXPECT_EQ(xf->GetDiagnosticsFrame()["resourceState"]["queuedPrefetchEvents"], 0);
-    oldSubject.get_observer().on_next({{"op", "redraw"}});
+    EXPECT_FALSE(xf->DeliverElementInternalOp(3, json{{"op", "redraw"}}));
     late(); xf->FlushResourceEvents(); xf->Dispose();
     EXPECT_EQ(xf->m_frameScheduler.GetState()["generation"], generation);
     auto result = xf->ApplyCommit(Wire().dump());

@@ -88,7 +88,6 @@ protected:
     Element* ElementAt(int id) { return xf->m_elements.at(id).get(); }
     // The name of the ImGui window the surface draws in.
     const char* WindowName() { return xf->m_windowId; }
-    auto CopyInternalSubject(int id) { return xf->m_elementInternalOpsSubject.at(id); }
     auto MapProgressCompletion(int id) {
         auto* map = static_cast<MapView*>(ElementAt(id));
         const std::lock_guard lock(map->m_async->mutex);
@@ -99,6 +98,33 @@ protected:
         };
     }
     void Internal(int id, const json& operation) { auto payload = operation.dump(); xf->QueueElementInternalOp(id, payload); }
+    // Makes type a widget whose operations call handler with the operation it was handed.
+    void RegisterOperationProbe(const std::string& type, std::function<void(const json&)> handler) {
+        struct OperationProbe : Element {
+            std::function<void(const json&)> handler;
+            OperationProbe(XFrames* view, int id, std::function<void(const json&)> handler)
+                : Element(view, id, false, false, false), handler(std::move(handler)) {}
+            bool HasInternalOps() override { return true; }
+            void HandleInternalOp(const json& opDef) override { handler(opDef); }
+        };
+        xf->m_element_init_fn[type] = [handler](const json& props, std::optional<WidgetStyle>, XFrames* view) -> std::unique_ptr<Element> {
+            return std::make_unique<OperationProbe>(view, props.at("id").get<int>(), handler);
+        };
+    }
+    // Whether the commit and element locks are both free.
+    bool OperationLocksFree() {
+        std::unique_lock commit(xf->m_commitMutex, std::try_to_lock);
+        std::unique_lock elements(xf->m_elements_mutex, std::try_to_lock);
+        return commit.owns_lock() && elements.owns_lock();
+    }
+    // From another thread: whether an operation's delivery holds the commit and element locks.
+    bool OperationLocksHeld() {
+        return std::async(std::launch::async, [this] {
+            std::unique_lock commit(xf->m_commitMutex, std::try_to_lock);
+            std::unique_lock elements(xf->m_elements_mutex, std::try_to_lock);
+            return !commit.owns_lock() && !elements.owns_lock();
+        }).get();
+    }
     void SetCounters(uint64_t sequence, uint64_t revision) {
         xf->m_nativeSequence = sequence; xf->m_nativeRevision = revision; xf->m_visibleRevision = revision;
     }
@@ -141,7 +167,7 @@ protected:
     void AssertEmpty() {
         const auto state = xf->GetDiagnosticsState();
         EXPECT_EQ(state["elementCount"], 0); EXPECT_EQ(state["hierarchyCount"], 1);
-        EXPECT_EQ(state["internalSubjectCount"], 0); EXPECT_EQ(state["unreachableCount"], 0);
+        EXPECT_EQ(state["unreachableCount"], 0);
         EXPECT_EQ(state["rootChildren"], json::array()); EXPECT_EQ(xf->GetCommitState()["managedCount"], 0);
         EXPECT_FALSE(xf->IsElementAlive(0));
     }

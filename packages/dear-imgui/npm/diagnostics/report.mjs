@@ -61,7 +61,7 @@ for (const path of paths) {
         idle: { ms: report.idle.elapsedMs, frames: report.idle.frames, cpuPercentOfOneCore: report.idle.cpuPercentOfOneCore,
             rssBefore: report.idle.before.rssBytes, rssAfter: report.idle.after.rssBytes },
         milestones: report.stages.map(stage => ({ name: stage.name, elapsedMs: stage.elapsedMs })),
-        final: { native: report.lastFrame.elementCount, subjects: report.lastFrame.internalSubjectCount,
+        final: { native: report.lastFrame.elementCount,
             fibers: report.bridge.bridge.fiberCount, registrations: report.bridge.registrations.tableCount },
     }, null, 2));
 }

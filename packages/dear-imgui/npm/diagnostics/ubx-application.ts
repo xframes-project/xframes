@@ -480,7 +480,7 @@ async function main() {
                 check(pacing.owners === 0 && pacing.pending === 0 && pacing.timers === 0, "comparison retained pacing work");
                 presentation.observe(null);
             }
-            await observeNativeFrame(native, frame => frame.elementCount === 0 && frame.internalSubjectCount === 0
+            await observeNativeFrame(native, frame => frame.elementCount === 0
                 && frame.hierarchyCount === 1, "comparison public disposer empty tree");
             const final = await waitForNativeIdle(native, "comparison disposed App idle");
             check(final.scheduler.ownerCount === baseline.scheduler.ownerCount && final.scheduler.activeOwners === 0
@@ -601,7 +601,7 @@ async function main() {
                 "Application retained pacing ownership after passive cleanup");
             presentation.observe(null);
         }
-        const empty = await observeNativeFrame(native, f => f.elementCount === 0 && f.hierarchyCount === 1 && f.internalSubjectCount === 0, "ordinary disposer empty native baseline");
+        const empty = await observeNativeFrame(native, f => f.elementCount === 0 && f.hierarchyCount === 1, "ordinary disposer empty native baseline");
         check(ports.every(p => !p.isOpen && p.eventNames().length === 0) && parsers.every(p => p.eventNames().length === 0), "Port/parser lifetime leak");
         const generation = empty.scheduler.generation;
         for (const port of ports) { port.emit("data", Buffer.concat([navSatPacket((packetCount + 3)), navPvtPacket((packetCount + 3))])); port.emit("close"); }

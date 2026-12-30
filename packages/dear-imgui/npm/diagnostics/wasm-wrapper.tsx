@@ -46,10 +46,10 @@ export async function verifyWasmWrapper(native: any) {
         host.nativeFabricUIManager.enqueueEvent(station, "onClick", {});
         const empty = await observeNativeFrame(native, frame => frame.elementCount === 0,
             "wrapper populated root destruction");
-        check(empty.hierarchyCount === 1 && empty.internalSubjectCount === 0 && clicks === 1,
+        check(empty.hierarchyCount === 1 && clicks === 1,
             "Wrapper retained native state or delivered a stale event");
         return { status: "passed", mountedElements: mounted.elementCount, finalElements: empty.elementCount,
-            finalHierarchy: empty.hierarchyCount, finalSubjects: empty.internalSubjectCount };
+            finalHierarchy: empty.hierarchyCount };
     } finally {
         if (!rootUnmounted) root.unmount();
         element.remove();

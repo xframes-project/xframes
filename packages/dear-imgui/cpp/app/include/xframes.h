@@ -59,9 +59,8 @@ class XFrames {
         // when focused (ADR 0014 in xframes-core).
         ImGuiWindowFlags m_window_flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus;
 
-        std::unordered_map<int, rpp::subjects::serialized_replay_subject<json>> m_elementInternalOpsSubject;
-
-        // Lock order: structural dispatch -> subject -> hierarchy -> elements.
+        // Lock order: structural dispatch -> subject -> hierarchy -> elements. A widget operation
+        // takes structural dispatch, then elements.
         // Rendering takes hierarchy -> elements. Publication holds both for the
         // entire preflight/application/revision boundary.
         std::mutex m_commitMutex;
@@ -236,6 +235,12 @@ class XFrames {
         bool IsElementAlive(int id);
 
 
+        // Hands a widget operation to its widget at once, under the commit and element locks;
+        // false when the node is not alive or the surface is quarantined. A widget that takes
+        // no operations ignores it. Exceptions the widget throws reach the caller.
+        bool DeliverElementInternalOp(int id, const json& opDef);
+        // The Node, Wasm and runner bindings' form: parses, then delivers as DeliverElementInternalOp;
+        // a malformed operation or a widget's exception is printed, not thrown.
         void QueueElementInternalOp(int id, std::string& widgetOpDef);
 
         void AppendTextToClippedMultiLineTextRenderer(int id, const std::string& data);

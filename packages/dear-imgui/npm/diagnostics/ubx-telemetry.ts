@@ -98,7 +98,7 @@ async function main() {
     check(messages === 202 && plotUpdates === 202, "External parser/PlotBar update accounting differs");
     await new Promise<void>((done, reject) => native.captureScreenshot(resolve(output, "telemetry.png"), (error: string) => error ? reject(new Error(error)) : done()));
     await render(null);
-    await observeNativeFrame(native, frame => frame.elementCount === 0 && frame.internalSubjectCount === 0, "external application cleanup");
+    await observeNativeFrame(native, frame => frame.elementCount === 0, "external application cleanup");
     serialManager.off("NAV-SAT", receipt);
     await waitFor(() => serialManager.listenerCount("NAV-SAT"), count => count === listeners,
         "useNavSat passive-effect cleanup releases its application listener");

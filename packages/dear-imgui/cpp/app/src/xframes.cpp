@@ -123,7 +123,6 @@ void XFrames::Dispose() {
     // Close resource mailboxes while their runtime worker/renderer owners still
     // exist; member destruction order alone destroys those owners first.
     m_elements.clear();
-    m_elementInternalOpsSubject.clear();
     m_publicationOwnedIds.clear();
     m_hierarchy.clear();
     m_hierarchy.emplace(0, std::vector<int>{});
@@ -257,7 +256,7 @@ json XFrames::BuildDiagnosticsStateUnlocked() {
         elements.push_back(std::move(record));
     }
     return {{"elementCount", m_elements.size()}, {"hierarchyCount", m_hierarchy.size()},
-        {"internalSubjectCount", m_elementInternalOpsSubject.size()}, {"unreachableCount", unreachableCount},
+        {"unreachableCount", unreachableCount},
         {"truncatedElements", ids.size() > 4096}, {"elements", elements},
         {"rootChildren", m_hierarchy.contains(0) ? m_hierarchy.at(0) : std::vector<int>{}}};
 }
@@ -447,24 +446,6 @@ void XFrames::CreateElementUnlocked(const json& elementDef) {
         m_elements[id] = makeElement(elementDef, this);
     } else if (m_element_init_fn.contains(type)) {
         m_elements[id] = m_element_init_fn[type](elementDef, StyledWidget::ExtractStyle(elementDef, this), this);
-    }
-
-    if (m_elements[id]->HasInternalOps()) {
-        m_elementInternalOpsSubject[id] = rpp::subjects::serialized_replay_subject<json>{10};
-        const auto owner = m_elementInternalOpsSubject.at(id).get_disposable().as_weak();
-        auto handler = [this, id, owner](const json& opDef) {
-            const std::lock_guard<std::mutex> lock(m_elements_mutex);
-            const auto current = m_elementInternalOpsSubject.find(id);
-            if (!m_surfaceQuarantined && m_elements.contains(id) && current != m_elementInternalOpsSubject.end()
-                && current->second.get_disposable() == owner) {
-                m_elements[id]->HandleInternalOp(opDef);
-                m_frameScheduler.Invalidate(xframes::FrameReason::Imperative);
-                if (m_diagnosticsEnabled.load(std::memory_order_relaxed)) {
-                    m_diagnosticsLastInternalOpMs[id] = DiagnosticsNowMs();
-                }
-            }
-        };
-        m_elementInternalOpsSubject[id].get_observable() | rpp::ops::subscribe(handler);
     }
 
     m_elements[id]->Init(elementDef);
@@ -839,26 +820,35 @@ void XFrames::TakeStyleSnapshot() {
     memcpy(&m_appStyle, &style, sizeof(style));
 };
 
-void XFrames::QueueElementInternalOp(const int id, std::string& widgetOpDef) {
-    const std::lock_guard<std::mutex> dispatchLock(m_commitMutex);
-    if (m_surfaceQuarantined) return;
-    try {
-        const json opDef = json::parse(widgetOpDef);
+bool XFrames::DeliverElementInternalOp(const int id, const json& opDef) {
+    bool handled = false;
+    {
+        // Under the commit lock an operation is serialized with publication, and under the element
+        // lock it cannot reach a widget that publication has destroyed or replaced.
+        const std::lock_guard<std::mutex> dispatchLock(m_commitMutex);
+        if (m_surfaceQuarantined) return false;
+        const std::lock_guard<std::mutex> lock(m_elements_mutex);
+        const auto it = m_elements.find(id);
+        if (it == m_elements.end()) return false;
+        if (it->second->HasInternalOps()) {
+            it->second->HandleInternalOp(opDef);
+            m_frameScheduler.Invalidate(xframes::FrameReason::Imperative);
+            if (m_diagnosticsEnabled.load(std::memory_order_relaxed)) m_diagnosticsLastInternalOpMs[id] = DiagnosticsNowMs();
+            handled = true;
+        }
+    }
+    if (handled) m_frameScheduler.Notify();
+    return true;
+}
 
-        // Copy ownership under the element lock, then release it before delivery:
-        // the subject handler takes that lock and verifies its lifetime owner.
-        std::optional<rpp::subjects::serialized_replay_subject<json>> subject;
-        {
-            const std::lock_guard<std::mutex> lock(m_elements_mutex);
-            const auto it = m_elementInternalOpsSubject.find(id);
-            if (it != m_elementInternalOpsSubject.end()) subject = it->second;
-        }
-        if (subject) {
-            subject->get_observer().on_next(opDef);
-            m_frameScheduler.Notify();
-        }
+void XFrames::QueueElementInternalOp(const int id, std::string& widgetOpDef) {
+    try {
+        DeliverElementInternalOp(id, json::parse(widgetOpDef));
     } catch (nlohmann::detail::parse_error& parseError) {
         printf("XFrames::QueueElementInternalOp, parse error: %s\n", parseError.what());
+    } catch (const std::exception& error) {
+        // The bindings' callers are C exports: a widget's failure is reported here, not thrown on.
+        printf("XFrames::QueueElementInternalOp, operation failed: %s\n", error.what());
     }
 };
 
@@ -874,8 +864,6 @@ bool XFrames::IsElementAlive(const int id) {
 
 void XFrames::DestroyElementUnlocked(const int id, std::vector<int>* destroyedIds) {
     m_hierarchy.erase(id);
-    // Clean up per-widget reactive subject
-    m_elementInternalOpsSubject.erase(id);
     m_diagnosticsLastInternalOpMs.erase(id);
     {
         // An edit of a destroyed element cannot hold back an element that reuses its ID.

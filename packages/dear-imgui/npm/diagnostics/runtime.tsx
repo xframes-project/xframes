@@ -87,7 +87,7 @@ export async function runRuntime(binding: NativeBinding, options: RunOptions,
                 && Number(node.state.firstRow.signal) === 20 && node.state.firstRow.used === "true")
                 && frame.elements.some(node => node.type === "plot-bar" && node.state.series[1].lastY === 35), "populated plot and table");
             const live = bridge.snapshot();
-            check(lastFrame!.elementCount === 8 && lastFrame!.hierarchyCount === 9 && lastFrame!.internalSubjectCount === 2,
+            check(lastFrame!.elementCount === 8 && lastFrame!.hierarchyCount === 9,
                 "Mounted native counts must match the populated fixture");
             await waitFor(() => bridge.registrations.getDiagnostics().registrationCount, count => count === 2, "mounted effect registrations");
             check(live.bridge.fiberCount === 8 && live.registrations.mappingCount === 7 && live.registrations.reverseMappingCount === 7,
@@ -219,15 +219,15 @@ export async function runRuntime(binding: NativeBinding, options: RunOptions,
           }
         }
         await renderFixture({ handles, points: options.points, visible: false });
-        await observe(frame => frame.internalSubjectCount === 0 && !frame.elements.some(node => node.type === "di-table"), "subtree destruction");
+        await observe(frame => !frame.elements.some(node => node.type === "di-table"), "subtree destruction");
         stage("subtree-removed");
         await bridge.render(null);
-        await observe(frame => frame.elementCount === 0 && frame.internalSubjectCount === 0, "root unmount cleanup");
+        await observe(frame => frame.elementCount === 0, "root unmount cleanup");
         stage("unmounted");
         const counts = () => {
             const js = bridge.snapshot();
             return { elements: lastFrame!.elementCount, hierarchy: lastFrame!.hierarchyCount,
-                subjects: lastFrame!.internalSubjectCount, fibers: js.bridge.fiberCount,
+                fibers: js.bridge.fiberCount,
                 mappings: js.registrations.mappingCount, reverseMappings: js.registrations.reverseMappingCount,
                 nativeTargets: js.registrations.nativeCount, registrations: js.registrations.registrationCount,
                 tables: js.registrations.tableCount, maps: js.registrations.mapCount };
@@ -277,7 +277,7 @@ export async function runRuntime(binding: NativeBinding, options: RunOptions,
                 "Abandoned candidate changed the committed lifetime");
             if (cycle % 2 === 0) {
                 await renderFixture({ handles, points: options.points, visible: false });
-                await observe(frame => frame.internalSubjectCount === 0, `stress subtree removal ${cycle}`);
+                await observe(frame => !frame.elements.some(node => node.type === "plot-bar" || node.type === "di-table"), `stress subtree removal ${cycle}`);
             } else {
                 const oldPlot = lastFrame!.elements.find(node => node.type === "plot-bar")!.id;
                 await renderFixture({ handles, points: options.points, replacement: true, onStationClick });
@@ -286,11 +286,11 @@ export async function runRuntime(binding: NativeBinding, options: RunOptions,
                     && node.id !== oldPlot && node.state.series[0].lastX === cycle), `keyed plot replacement ${cycle}`);
             }
             await bridge.render(null); // odd cycles unmount both populated widgets directly
-            await observe(frame => frame.elementCount === 0 && frame.internalSubjectCount === 0, `stress cycle ${cycle}`);
+            await observe(frame => frame.elementCount === 0, `stress cycle ${cycle}`);
             check(options.resourceFixture, "Stress requires the controlled resource server");
             report.resourceStress = { completedCycles: cycle + 1,
                 last: await resourceStressCycle(binding, bridge, options.resourceFixture, cycle, stressOwners) };
-            await observe(frame => frame.elementCount === 0 && frame.internalSubjectCount === 0, `resource stress cleanup ${cycle}`);
+            await observe(frame => frame.elementCount === 0, `resource stress cleanup ${cycle}`);
             requireEmpty();
             const calls = bridge.observer.snapshot().counts.elementInternalOp;
             const beforeClicks = clicks;
@@ -300,11 +300,11 @@ export async function runRuntime(binding: NativeBinding, options: RunOptions,
                 "Deleted widget accepted an imperative call or event");
             if ((cycle + 1) % 100 === 0 || cycle + 1 === options.cycles) {
                 const current = counts();
-                report.stress = { completedCycles: cycle + 1, abandonedCandidates: cycle + 1, native: { elements: current.elements, subjects: current.subjects },
+                report.stress = { completedCycles: cycle + 1, abandonedCandidates: cycle + 1, native: { elements: current.elements },
                     js: bridge.manager.getDiagnostics(), registrations: bridge.registrations.getDiagnostics(), resources: hooks.resources(),
                     baseline: stressBaseline, deltas: Object.fromEntries(Object.entries(current).map(([key, value]) =>
                         [key, value - stressBaseline[key as keyof typeof stressBaseline]])) };
-                console.log(`Lifecycle stress: ${cycle + 1}/${options.cycles}; native=${current.elements}, subjects=${current.subjects}`);
+                console.log(`Lifecycle stress: ${cycle + 1}/${options.cycles}; native=${current.elements}`);
                 publish();
             }
         }
@@ -329,11 +329,11 @@ export async function runRuntime(binding: NativeBinding, options: RunOptions,
             "Diagnostics-disabled JS cleanup failed");
         saved.setTableData(makeRows(1));
         binding.setDiagnosticsEnabled(true);
-        await observe(frame => frame.elementCount === 0 && frame.internalSubjectCount === 0, "diagnostics-disabled cleanup verification");
+        await observe(frame => frame.elementCount === 0, "diagnostics-disabled cleanup verification");
         requireEmpty();
         report.diagnosticsDisabled = "passed";
         report.publications = await measureFabricPublications(bridge, binding, options.repetitions);
-        await observe(frame => frame.elementCount === 0 && frame.internalSubjectCount === 0, "structural workload final frame");
+        await observe(frame => frame.elementCount === 0, "structural workload final frame");
         requireEmpty();
         await bridge.dispose(); // Explicit writer handoff after acknowledged empty Fabric publication.
         check(bridge.rendererErrors.length === 0, "Unexpected Fabric renderer error");

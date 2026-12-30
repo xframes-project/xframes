@@ -48,7 +48,6 @@ export interface NativeFrameSnapshot extends Omit<NativeFrameCorrelation, "captu
     constructedAtMs: number;
     elementCount: number;
     hierarchyCount: number;
-    internalSubjectCount: number;
     unreachableCount: number;
     vertices: number;
     elements: { id: number; type: string; children: number[]; yogaChildren: number[]; yogaParent: number | null;

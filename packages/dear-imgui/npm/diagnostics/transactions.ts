@@ -34,7 +34,7 @@ export async function verifyTransactions(native: NativeBinding, moveCycles = 1) 
         return frame;
     };
     const project = (value: NativeFrame) => ({ elementCount: value.elementCount, hierarchyCount: value.hierarchyCount,
-        subjects: value.internalSubjectCount, unreachableCount: value.unreachableCount,
+        unreachableCount: value.unreachableCount,
         elements: value.elements.map(({ id, type, children, yogaChildren, yogaParent, state }) =>
             ({ id, type, children, yogaChildren, yogaParent, state })) });
     const apply = (name: string, wire: string, error?: string, index: number | null = null, destroyed: number[] = []) => {
@@ -71,7 +71,7 @@ export async function verifyTransactions(native: NativeBinding, moveCycles = 1) 
         && next.elements.find(node => node.id === table)?.state.rowCount === 1;
     await observe(next => next.elementCount === 3 && populated(next), "populated publication");
     const mounted = project(frame);
-    check(mounted.subjects === 2 && mounted.unreachableCount === 0, "Mounted subject/reachability counts");
+    check(mounted.unreachableCount === 0, "Mounted reachability count");
     const invalidOperations: [string, any, string][] = [
         ["unsupported-op", { op: "future" }, "unsupported_operation"],
         ["removed-append-op", { op: "appendChild", parentId: root, childId: plot }, "unsupported_operation"],
@@ -140,13 +140,13 @@ export async function verifyTransactions(native: NativeBinding, moveCycles = 1) 
         await observe(next => next.elements.find(node => node.id === plot)?.yogaParent === plotParent
             && next.elements.find(node => node.id === table)?.yogaParent === tableParent, `repeated same-ID move ${cycle}`);
         check(populated(frame) && frame.elementCount === 4 && frame.hierarchyCount === 5
-            && frame.internalSubjectCount === 2 && frame.unreachableCount === 0, "Repeated same-ID move lost widget state or ownership");
+            && frame.unreachableCount === 0, "Repeated same-ID move lost widget state or ownership");
     }
     semanticResults.push({ name: "repeated-same-ID-moves", cycles: moveCycles, revisionDelta: String(accepted) });
     relationships = [[root, [table]], [second, [plot]], [plot, []], [table, []]];
     apply("same-ID-move", JSON.stringify(batch()));
     await observe(next => next.elements.find(node => node.id === plot)?.yogaParent === second, "same-ID move Yoga");
-    check(populated(frame) && frame.internalSubjectCount === 2, "XF-LIFE-005: same-ID move lost widget state or subjects");
+    check(populated(frame), "XF-LIFE-005: same-ID move lost widget state");
     roots = [second]; relationships = [[second, [plot, table]], [plot, []], [table, []]];
     apply("surviving-descendants-escape-removed-root", JSON.stringify(batch()), undefined, null, [root]);
     await observe(next => next.elementCount === 3 && next.elements.find(node => node.id === table)?.yogaParent === second, "partial root removal");
@@ -199,7 +199,7 @@ export async function verifyTransactions(native: NativeBinding, moveCycles = 1) 
     apply("diagnostics-disabled", JSON.stringify(batch([patch(plot, { showLegend: false })])), undefined, null, [table]);
     check(binding.isElementAlive(plot) && !binding.isElementAlive(table), "Synchronous diagnostics-disabled publication");
     binding.setDiagnosticsEnabled(true);
-    await observe(next => next.elementCount === 2 && next.internalSubjectCount === 1, "diagnostics-disabled state");
+    await observe(next => next.elementCount === 2, "diagnostics-disabled state");
     roots = []; relationships = [];
     apply("populated-unmount", JSON.stringify(batch()), undefined, null, [plot, second]);
     apply("destroyed-lifetime-cannot-move-later", JSON.stringify(batch([], [plot], [[plot, []]])), "missing_target", 0);
@@ -211,7 +211,7 @@ export async function verifyTransactions(native: NativeBinding, moveCycles = 1) 
         create(probe + 2, "di-janet-canvas", { style: { width: 200, height: 80 } }),
     ])));
     for (const id of [probe, probe + 1, probe + 2]) binding.elementInternalOp(id, JSON.stringify({ op: "setData", data: { value: 42 } }));
-    await observe(next => next.elementCount === 4 && next.internalSubjectCount === 3
+    await observe(next => next.elementCount === 4
         && next.elements.filter(node => [probe, probe + 1, probe + 2].includes(node.id)).every(node => node.lastInternalOpMs !== null),
         "all Canvas engines initialize and accept data");
     const canvasRevision = state().nativeRevision;
@@ -233,7 +233,7 @@ export async function verifyTransactions(native: NativeBinding, moveCycles = 1) 
     semanticResults.push({ name: "canvas-continuous-static-redraw", engines: 3, activeOwners: 0, structuralRevisionUnchanged: true });
     roots = []; relationships = [];
     apply("canvas-bootstrap-cleanup", JSON.stringify(batch()), undefined, null, [probe, probe + 1, probe + 2, root]);
-    await observe(next => next.elementCount === 0 && next.internalSubjectCount === 0 && next.hierarchyCount === 1, "final cleanup");
+    await observe(next => next.elementCount === 0 && next.hierarchyCount === 1, "final cleanup");
     return { status: "passed", schemaVersion: 2, moveCycles, initial, final: state(), semanticResults, timings, overhead, boundary: observer.snapshot(),
         mounted, finalState: project(frame), completion: "Synchronous result, then a submitted frame covering the requested generation and revision; no physical presentation claim" };
 }
