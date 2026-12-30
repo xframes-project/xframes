@@ -42,6 +42,9 @@ struct CommitRequest {
 
 class XFrames {
     private:
+        // SetLogText and AppendLogText: the locks, checks and frame invalidation they share.
+        void WriteLogText(int id, const char* text, size_t length, bool replace);
+
         friend class XFramesTest;
         friend class Element;
         friend class Widget;
@@ -234,6 +237,12 @@ class XFrames {
         void QueueElementInternalOp(int id, std::string& widgetOpDef);
 
         void AppendTextToClippedMultiLineTextRenderer(int id, const std::string& data);
+
+        // Replace or append to a log view's text: `length` bytes from `text`, which may hold NULs; nothing
+        // is parsed. Throws std::invalid_argument for an unknown node, a quarantined surface or a node that
+        // is not a clipped-multi-line-text-renderer. Returns once the widget holds the text.
+        void SetLogText(int id, const char* text, size_t length);
+        void AppendLogText(int id, const char* text, size_t length);
 
         std::vector<int> GetChildren(int id);
 

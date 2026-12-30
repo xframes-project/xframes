@@ -612,43 +612,73 @@ TEST_F(XFramesQueueTest, RendererCleanupIsPolymorphicAndIdempotent) {
     EXPECT_EQ(base->GetResourceDiagnostics()["liveTextures"], 0);
 }
 
-// xframes-core#45: the text log takes its text through setText and appendText, starts with its first
-// line, and keeps only the last linesLimit lines, which a patch can change. Core requires the feature.
-TEST_F(XFramesQueueTest, TextLogOperationsAndLinesLimit) {
+// xframes-core#45 and #75: a log view starts with its first line, keeps only the last linesLimit lines,
+// which a patch can change, and takes its text only through SetLogText and AppendLogText: it has no
+// widget operations, and core no longer looks for a textLogOperations feature.
+TEST_F(XFramesQueueTest, TextLogLinesLimitAndNoOperations) {
     const auto features = xf->GetCommitState()["commitFeatures"];
-    EXPECT_NE(std::find(features.begin(), features.end(), "textLogOperations"), features.end());
+    EXPECT_EQ(std::find(features.begin(), features.end(), "textLogOperations"), features.end());
     Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "clipped-multi-line-text-renderer", {{"numberOfLines", 4}, {"linesLimit", 3}})});
     const auto state = [this] { return Node(xf->GetDiagnosticsState(), 2)["state"]; };
+    const auto append = [this](const std::string& text) { xf->AppendLogText(2, text.data(), text.size()); };
+    const auto set = [this](const std::string& text) { xf->SetLogText(2, text.data(), text.size()); };
     EXPECT_EQ(state()["lineCount"], 1);
     EXPECT_EQ(state()["byteCount"], 0);
-    Internal(2, {{"op", "appendText"}, {"text", "first"}});
+    append("first");
     EXPECT_EQ(state()["lineCount"], 1);
     EXPECT_EQ(state()["lastLine"], "first");
-    Internal(2, {{"op", "appendText"}, {"text", "\nsecond\nthird"}});
+    append("\nsecond\nthird");
     EXPECT_EQ(state()["lineCount"], 3);
-    Internal(2, {{"op", "appendText"}, {"text", "\nfourth"}});
+    append("\nfourth");
     EXPECT_EQ(state()["lineCount"], 3);
     EXPECT_EQ(state()["byteCount"], std::string("second\nthird\nfourth").size());
     EXPECT_EQ(state()["lastLine"], "fourth");
     Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Patch(2, {{"linesLimit", 1}})});
     EXPECT_EQ(state()["lineCount"], 1);
     EXPECT_EQ(state()["byteCount"], std::string("fourth").size());
-    Internal(2, {{"op", "setText"}, {"text", "a\nb"}});
+    set("a\nb");
     EXPECT_EQ(state()["lineCount"], 1);
     EXPECT_EQ(state()["lastLine"], "b");
     Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Patch(2, {{"linesLimit", 0}})});
-    Internal(2, {{"op", "setText"}, {"text", "x\ny\nz"}});
+    set("x\ny\nz");
     EXPECT_EQ(state()["lineCount"], 3);
-    Internal(2, {{"op", "setText"}, {"text", ""}});
+    Internal(2, {{"op", "appendText"}, {"text", "\nignored"}});
+    Internal(2, {{"op", "setText"}, {"text", "ignored"}});
+    EXPECT_EQ(state()["lineCount"], 3);
+    EXPECT_EQ(state()["lastLine"], "z");
+    Reject(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Patch(2, {{"linesLimit", -1}})}), "invalid_props");
+    Frame();
+}
+
+// xframes-core#75: log text arrives through SetLogText and AppendLogText, which take bytes and a length,
+// parse nothing, keep NULs, respect linesLimit, and refuse an unknown node or one that is not a log view.
+TEST_F(XFramesQueueTest, LogTextEntryPoints) {
+    Publish({{0, {1}}, {1, {2, 3}}, {2, {}}, {3, {}}},
+        {Create(2, "clipped-multi-line-text-renderer", {{"numberOfLines", 4}, {"linesLimit", 3}}),
+         Create(3, "unformatted-text", {{"text", "not a log"}})});
+    const auto state = [this] { return Node(xf->GetDiagnosticsState(), 2)["state"]; };
+    const std::string first = "first";
+    xf->AppendLogText(2, first.data(), first.size());
+    EXPECT_EQ(state()["lineCount"], 1);
+    EXPECT_EQ(state()["lastLine"], "first");
+    const std::string more = "\nsecond\nthird\nfourth";
+    xf->AppendLogText(2, more.data(), more.size());
+    EXPECT_EQ(state()["lineCount"], 3);
+    EXPECT_EQ(state()["lastLine"], "fourth");
+    EXPECT_EQ(state()["byteCount"], std::string("second\nthird\nfourth").size());
+    const std::string withNul("a\0b\nc", 5);
+    xf->SetLogText(2, withNul.data(), withNul.size());
+    EXPECT_EQ(state()["lineCount"], 2);
+    EXPECT_EQ(state()["byteCount"], 5);
+    EXPECT_EQ(state()["lastLine"], "c");
+    xf->AppendLogText(2, nullptr, 0);
+    EXPECT_EQ(state()["byteCount"], 5);
+    xf->SetLogText(2, nullptr, 0);
     EXPECT_EQ(state()["lineCount"], 1);
     EXPECT_EQ(state()["byteCount"], 0);
-    Internal(2, {{"op", "appendText"}, {"bytes", "ignored"}});
-    EXPECT_EQ(state()["byteCount"], 0);
-    // A NUL inside the text does not end it.
-    Internal(2, {{"op", "appendText"}, {"text", std::string("a\0b\nc", 5)}});
-    EXPECT_EQ(state()["lineCount"], 2);
-    EXPECT_EQ(state()["lastLine"], "c");
-    EXPECT_EQ(state()["byteCount"], 5);
-    Reject(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Patch(2, {{"linesLimit", -1}})}), "invalid_props");
+    EXPECT_THROW(xf->AppendLogText(3, first.data(), first.size()), std::invalid_argument);
+    EXPECT_THROW(xf->SetLogText(3, first.data(), first.size()), std::invalid_argument);
+    EXPECT_THROW(xf->AppendLogText(99, first.data(), first.size()), std::invalid_argument);
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 3)["type"], "unformatted-text");
     Frame();
 }

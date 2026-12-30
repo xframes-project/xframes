@@ -58,10 +58,7 @@ class ClippedMultiLineTextRenderer final : public StyledWidget {
 
         void Patch(const json& widgetPatchDef, XFrames* view) override;
 
-        bool HasInternalOps() override;
-
-        // setText replaces the text, appendText appends to it: {"op": ..., "text": string}.
-        void HandleInternalOp(const json& opDef) override;
+        // Text arrives through XFrames::SetLogText and AppendLogText, never as widget operations (xframes-core ADR 0017).
 
         json GetDiagnosticsState() const;
 

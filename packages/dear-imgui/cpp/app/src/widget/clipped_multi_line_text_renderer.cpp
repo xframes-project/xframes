@@ -38,24 +38,6 @@ void ClippedMultiLineTextRenderer::Patch(const json& widgetPatchDef, XFrames* vi
     }
 };
 
-bool ClippedMultiLineTextRenderer::HasInternalOps() {
-    return true;
-};
-
-void ClippedMultiLineTextRenderer::HandleInternalOp(const json& opDef) {
-    if (!opDef.contains("op") || !opDef["op"].is_string() || !opDef.contains("text") || !opDef["text"].is_string()) return;
-
-    const auto op = opDef["op"].template get<std::string>();
-    const auto text = opDef["text"].template get<std::string>();
-
-    // By length: a NUL in the text does not end it.
-    if (op == "setText") {
-        SetData(text.data(), text.data() + text.size());
-    } else if (op == "appendText") {
-        AppendText(text.data(), text.data() + text.size());
-    }
-};
-
 json ClippedMultiLineTextRenderer::GetDiagnosticsState() const {
     const int lines = m_lineOffsets.Size;
     const char* buf = m_textBuffer.begin();

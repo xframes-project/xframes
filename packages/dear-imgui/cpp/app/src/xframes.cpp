@@ -919,6 +919,29 @@ void XFrames::InvalidateMaxBottomCaches() {
     }
 }
 
+void XFrames::WriteLogText(const int id, const char* text, const size_t length, const bool replace) {
+    {
+        const std::lock_guard<std::mutex> dispatchLock(m_commitMutex);
+        if (m_surfaceQuarantined) throw std::invalid_argument("Unknown node or quarantined surface");
+        const std::lock_guard<std::mutex> lock(m_elements_mutex);
+        const auto it = m_elements.find(id);
+        if (it == m_elements.end()) throw std::invalid_argument("Unknown node or quarantined surface");
+        auto* log = dynamic_cast<ClippedMultiLineTextRenderer*>(it->second.get());
+        if (!log) throw std::invalid_argument("Node is not a clipped-multi-line-text-renderer");
+        // A null pointer is allowed only with no bytes; the widget's own null end means NUL-terminated.
+        if (length > 0 && !text) throw std::invalid_argument("Log text is null");
+        if (replace) log->Clear();
+        if (length > 0) log->AppendText(text, text + length);
+        m_frameScheduler.Invalidate(xframes::FrameReason::Imperative);
+        if (m_diagnosticsEnabled.load(std::memory_order_relaxed)) m_diagnosticsLastInternalOpMs[id] = DiagnosticsNowMs();
+    }
+    m_frameScheduler.Notify();
+}
+
+void XFrames::SetLogText(const int id, const char* text, const size_t length) { WriteLogText(id, text, length, true); }
+
+void XFrames::AppendLogText(const int id, const char* text, const size_t length) { WriteLogText(id, text, length, false); }
+
 // todo: switch to ReactivePlusPlus's BehaviorSubject
 void XFrames::AppendTextToClippedMultiLineTextRenderer(const int id, const std::string& data) {
     const std::lock_guard<std::mutex> dispatchLock(m_commitMutex);
