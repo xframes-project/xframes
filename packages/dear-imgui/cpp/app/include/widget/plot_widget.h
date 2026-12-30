@@ -57,6 +57,24 @@ protected:
         if (static_cast<int>(values.size()) > limit) values.erase(values.begin(), values.end() - limit);
     }
 
+    // Appends `count` x, y pairs from `xy`, interleaved, keeping the newest `limit` points: passing the
+    // limit drops the oldest once per call, not once per point (xframes-core ADR 0018).
+    static void AppendNewest(std::vector<double>& xs, std::vector<double>& ys, const int limit, const double* xy, const size_t count) {
+        const size_t max = limit > 0 ? static_cast<size_t>(limit) : 0;
+        // Only the newest `max` of the new points can stay, and they leave room for as many old ones.
+        const size_t skipped = count > max ? count - max : 0;
+        const size_t added = count - skipped;
+        const size_t kept = xs.size() + added > max ? max - added : xs.size();
+        if (kept < xs.size()) {
+            xs.erase(xs.begin(), xs.end() - kept);
+            ys.erase(ys.begin(), ys.end() - kept);
+        }
+        for (size_t i = skipped; i < count; ++i) {
+            xs.push_back(xy[2 * i]);
+            ys.push_back(xy[2 * i + 1]);
+        }
+    }
+
     // Draws the plot, beginning it at `size`, its box.
     virtual void RenderPlot(const ImVec2& size) = 0;
 };

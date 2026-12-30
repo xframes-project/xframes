@@ -134,7 +134,7 @@ Wraps `ImPlot::PlotBars`. Same data model as PlotLine: parallel `double` vectors
 
 ## PlotScatter Widget
 
-Wraps `ImPlot::PlotScatter`. Identical data model and API to PlotBar — parallel `double` vectors for X/Y, same props (`axisAutoFit`, `dataPointsLimit`), same internal ops (`setData`, `appendData`, `resetData`, `setAxesAutoFit`). `setPlotScatterData` is the dedicated batch setter on `WidgetRegistrationService`.
+Wraps `ImPlot::PlotScatter`. Parallel `double` vectors for X/Y; props `axisAutoFit`, `dataPointsLimit`. Its points are not widget operations (xframes-core ADR 0018): they arrive through `XFrames::SetPlotPoints` and `AppendPlotPoints` (`xf_set_points`, `xf_append_points`) as series 0, its only series, and are trimmed to the limit once per call. Its one internal op is `setAxesAutoFit`.
 
 ## PlotHeatmap Widget
 

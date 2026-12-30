@@ -949,12 +949,16 @@ void XFrames::WritePlotPoints(const int id, const int series, const double* xy, 
         const std::lock_guard<std::mutex> lock(m_elements_mutex);
         const auto it = m_elements.find(id);
         if (it == m_elements.end()) throw std::invalid_argument("Unknown node or quarantined surface");
-        auto* plot = dynamic_cast<PlotLine*>(it->second.get());
-        if (!plot) throw std::invalid_argument("Node is not a plot-line");
-        if (series < 0 || series >= plot->SeriesCount()) throw std::invalid_argument("Series index out of range");
+        // A line plot has its series; a scatter plot has series 0.
+        auto* line = dynamic_cast<PlotLine*>(it->second.get());
+        auto* scatter = line ? nullptr : dynamic_cast<PlotScatter*>(it->second.get());
+        if (!line && !scatter) throw std::invalid_argument("Node is not a plot-line or plot-scatter");
+        if (series < 0 || series >= (line ? line->SeriesCount() : 1)) throw std::invalid_argument("Series index out of range");
         if (count > 0 && !xy) throw std::invalid_argument("Plot points are null");
-        if (replace) plot->SetSeriesPoints(series, xy, count);
-        else plot->AppendSeriesPoints(series, xy, count);
+        if (line && replace) line->SetSeriesPoints(series, xy, count);
+        else if (line) line->AppendSeriesPoints(series, xy, count);
+        else if (replace) scatter->SetPoints(xy, count);
+        else scatter->AppendPoints(xy, count);
         m_frameScheduler.Invalidate(xframes::FrameReason::Imperative);
         if (m_diagnosticsEnabled.load(std::memory_order_relaxed)) m_diagnosticsLastInternalOpMs[id] = DiagnosticsNowMs();
     }

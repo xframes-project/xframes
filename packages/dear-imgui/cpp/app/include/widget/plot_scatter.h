@@ -21,7 +21,9 @@ private:
 
 public:
     json GetDiagnosticsState() const {
-        return {{"pointCount", m_xValues.size()}, {"pointsLimit", m_dataPointsLimit}};
+        return {{"pointCount", m_xValues.size()}, {"pointsLimit", m_dataPointsLimit},
+            {"firstX", m_xValues.empty() ? json(nullptr) : json(m_xValues.front())},
+            {"lastX", m_xValues.empty() ? json(nullptr) : json(m_xValues.back())}};
     }
 
     static std::unique_ptr<PlotScatter> makeWidget(const json& widgetDef, std::optional<WidgetStyle> maybeStyle, XFrames* view) {
@@ -92,27 +94,20 @@ public:
 
     void HandleInternalOp(const json& opDef) override;
 
-    void AppendData(const double x, const double y) {
-        if (m_xValues.size() >= m_dataPointsLimit) {
-            m_xValues.erase(m_xValues.begin());
-            m_yValues.erase(m_yValues.begin());
-        }
-
-        m_xValues.push_back(x);
-        m_yValues.push_back(y);
+    // Points arrive through XFrames::SetPlotPoints and AppendPlotPoints as series 0, never as widget
+    // operations (xframes-core ADR 0018): `count` x, y pairs from `xy`. The plot keeps its newest
+    // dataPointsLimit points, and passing the limit drops the oldest once per call, not once per point.
+    void SetPoints(const double* xy, const size_t count) {
+        m_xValues.clear();
+        m_yValues.clear();
+        AppendPoints(xy, count);
     }
 
-    void SetData(const std::vector<double>& xs, const std::vector<double>& ys) {
-        m_xValues = xs;
-        m_yValues = ys;
+    void AppendPoints(const double* xy, const size_t count) {
+        AppendNewest(m_xValues, m_yValues, m_dataPointsLimit, xy, count);
     }
 
     void SetAxesAutoFit(const bool enabled) {
         m_axisAutoFit = enabled;
-    }
-
-    void ResetData() {
-        m_xValues.clear();
-        m_yValues.clear();
     }
 };

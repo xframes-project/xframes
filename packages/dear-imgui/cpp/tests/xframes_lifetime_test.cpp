@@ -12,7 +12,7 @@ TEST_F(XFramesQueueTest, ApplicationDiagnosticsReportRetainedHistoryAndMapOverla
     for (int i = 0; i < 5; ++i) {
         const double point[] = {static_cast<double>(i), static_cast<double>(i)};
         xf->AppendPlotPoints(2, 0, point, 1);
-        Internal(3, {{"op", "appendData"}, {"x", i}, {"y", i}});
+        xf->AppendPlotPoints(3, 0, point, 1);
         Internal(4, {{"op", "appendPolylinePoint"}, {"polylineIndex", 0}, {"lat", 51.5}, {"lon", -0.12 + i * .001}});
     }
     Frame();
@@ -36,8 +36,8 @@ TEST_F(XFramesQueueTest, PlotPatchAdoptsDataPointsLimitAndKeepsTheNewestPoints) 
     const auto append = [&](int from, int to) {
         for (int i = from; i < to; ++i) {
             const double point[] = {static_cast<double>(i), static_cast<double>(i)};
-            xf->AppendPlotPoints(2, 0, point, 1);
-            for (int id : {3, 4}) Internal(id, {{"op", "appendData"}, {"x", i}, {"y", i}});
+            for (int id : {2, 3}) xf->AppendPlotPoints(id, 0, point, 1);
+            Internal(4, {{"op", "appendData"}, {"x", i}, {"y", i}});
             Internal(5, {{"op", "appendData"}, {"value", i}});
         }
     };
@@ -738,4 +738,59 @@ TEST_F(XFramesQueueTest, PlotPointsEntryPoints) {
     ASSERT_EQ(xf->GetCommitState()["surfaceStatus"], "quarantined") << failed.status;
     EXPECT_THROW(xf->SetPlotPoints(2, 0, xy.data(), 1), std::invalid_argument);
     EXPECT_THROW(xf->AppendPlotPoints(2, 0, xy.data(), 1), std::invalid_argument);
+}
+
+// xframes-core#79 (ADR 0018): a scatter plot's points arrive through the same entry points as series 0,
+// its only series, and are trimmed to its newest dataPointsLimit points once per call. Its point widget
+// operations are gone; setAxesAutoFit stays.
+TEST_F(XFramesQueueTest, PlotScatterPointsEntryPoints) {
+    Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "plot-scatter", {{"dataPointsLimit", 4}})});
+    const auto expect = [this](int count, json firstX, json lastX) {
+        const auto state = Node(xf->GetDiagnosticsState(), 2)["state"];
+        EXPECT_EQ(state["pointCount"], count);
+        EXPECT_EQ(state["firstX"], firstX);
+        EXPECT_EQ(state["lastX"], lastX);
+    };
+    const auto pairs = [](int from, int count) {
+        std::vector<double> xy;
+        for (int i = from; i < from + count; ++i) { xy.push_back(i); xy.push_back(i * 10.0); }
+        return xy;
+    };
+    const auto set = [this](const std::vector<double>& xy) { xf->SetPlotPoints(2, 0, xy.data(), xy.size() / 2); };
+    const auto append = [this](const std::vector<double>& xy) { xf->AppendPlotPoints(2, 0, xy.data(), xy.size() / 2); };
+
+    expect(0, nullptr, nullptr);
+    set(pairs(0, 2));
+    expect(2, 0, 1);
+    append(pairs(2, 1));
+    expect(3, 0, 2);
+    // At the limit: a batch that passes it drops the oldest once; one larger than it keeps its own newest.
+    append(pairs(3, 3));
+    expect(4, 2, 5);
+    append(pairs(10, 6));
+    expect(4, 12, 15);
+    set(pairs(20, 5));
+    expect(4, 21, 24);
+    // No points: append changes nothing, set clears.
+    xf->AppendPlotPoints(2, 0, nullptr, 0);
+    expect(4, 21, 24);
+    xf->SetPlotPoints(2, 0, nullptr, 0);
+    expect(0, nullptr, nullptr);
+    set(pairs(30, 1));
+
+    // The point widget operations are gone.
+    for (const auto& op : {json{{"op", "appendData"}, {"x", 1}, {"y", 1}},
+                           json{{"op", "setData"}, {"data", json::array({{{"x", 1}, {"y", 1}}})}},
+                           json{{"op", "resetData"}}}) {
+        Internal(2, op);
+    }
+    expect(1, 30, 30);
+
+    // A scatter plot has series 0 only.
+    const auto xy = pairs(0, 1);
+    EXPECT_THROW(xf->AppendPlotPoints(2, 1, xy.data(), 1), std::invalid_argument);
+    EXPECT_THROW(xf->SetPlotPoints(2, -1, xy.data(), 1), std::invalid_argument);
+    EXPECT_THROW(xf->AppendPlotPoints(2, 0, nullptr, 1), std::invalid_argument);
+    expect(1, 30, 30);
+    Frame();
 }

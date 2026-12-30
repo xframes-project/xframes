@@ -186,19 +186,7 @@ public:
 
     void AppendSeriesPoints(const int seriesIndex, const double* xy, const size_t count) {
         auto& s = m_series[seriesIndex];
-        const size_t limit = m_dataPointsLimit > 0 ? static_cast<size_t>(m_dataPointsLimit) : 0;
-        // Only the newest `limit` of the new points can stay, and they leave room for as many old ones.
-        const size_t skipped = count > limit ? count - limit : 0;
-        const size_t added = count - skipped;
-        const size_t kept = s.xValues.size() + added > limit ? limit - added : s.xValues.size();
-        if (kept < s.xValues.size()) {
-            s.xValues.erase(s.xValues.begin(), s.xValues.end() - kept);
-            s.yValues.erase(s.yValues.begin(), s.yValues.end() - kept);
-        }
-        for (size_t i = skipped; i < count; ++i) {
-            s.xValues.push_back(xy[2 * i]);
-            s.yValues.push_back(xy[2 * i + 1]);
-        }
+        AppendNewest(s.xValues, s.yValues, m_dataPointsLimit, xy, count);
     }
 
     void SetAxesDecimalDigits(const int x, const int y) {

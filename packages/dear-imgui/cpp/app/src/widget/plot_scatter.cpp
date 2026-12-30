@@ -67,33 +67,15 @@ bool PlotScatter::HasInternalOps() {
     return true;
 }
 
+// Points are not widget operations (xframes-core ADR 0018): only the axis operation remains.
 void PlotScatter::HandleInternalOp(const json& opDef) {
     if (opDef.contains("op") && opDef["op"].is_string()) {
         const auto op = opDef["op"].template get<std::string>();
 
-        if (op == "appendData" && opDef.contains("x") && opDef.contains("y")) {
-            const auto x = opDef["x"].template get<double>();
-            const auto y = opDef["y"].template get<double>();
-
-            AppendData(x, y);
-        } else if (op == "setData" && opDef.contains("data") && opDef["data"].is_array()) {
-            std::vector<double> xs;
-            std::vector<double> ys;
-
-            for (auto& [itemKey, item] : opDef["data"].items()) {
-                if (item.is_object()) {
-                    xs.push_back(item["x"].template get<double>());
-                    ys.push_back(item["y"].template get<double>());
-                }
-            }
-
-            SetData(xs, ys);
-        } else if (op == "setAxesAutoFit" && opDef.contains("enabled")) {
+        if (op == "setAxesAutoFit" && opDef.contains("enabled")) {
             const auto enabled = opDef["enabled"].template get<bool>();
 
             SetAxesAutoFit(enabled);
-        } else if (op == "resetData") {
-            ResetData();
         }
     }
 };
