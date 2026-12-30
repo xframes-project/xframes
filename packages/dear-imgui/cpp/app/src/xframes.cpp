@@ -942,6 +942,33 @@ void XFrames::SetLogText(const int id, const char* text, const size_t length) { 
 
 void XFrames::AppendLogText(const int id, const char* text, const size_t length) { WriteLogText(id, text, length, false); }
 
+void XFrames::WritePlotPoints(const int id, const int series, const double* xy, const size_t count, const bool replace) {
+    {
+        const std::lock_guard<std::mutex> dispatchLock(m_commitMutex);
+        if (m_surfaceQuarantined) throw std::invalid_argument("Unknown node or quarantined surface");
+        const std::lock_guard<std::mutex> lock(m_elements_mutex);
+        const auto it = m_elements.find(id);
+        if (it == m_elements.end()) throw std::invalid_argument("Unknown node or quarantined surface");
+        auto* plot = dynamic_cast<PlotLine*>(it->second.get());
+        if (!plot) throw std::invalid_argument("Node is not a plot-line");
+        if (series < 0 || series >= plot->SeriesCount()) throw std::invalid_argument("Series index out of range");
+        if (count > 0 && !xy) throw std::invalid_argument("Plot points are null");
+        if (replace) plot->SetSeriesPoints(series, xy, count);
+        else plot->AppendSeriesPoints(series, xy, count);
+        m_frameScheduler.Invalidate(xframes::FrameReason::Imperative);
+        if (m_diagnosticsEnabled.load(std::memory_order_relaxed)) m_diagnosticsLastInternalOpMs[id] = DiagnosticsNowMs();
+    }
+    m_frameScheduler.Notify();
+}
+
+void XFrames::SetPlotPoints(const int id, const int series, const double* xy, const size_t count) {
+    WritePlotPoints(id, series, xy, count, true);
+}
+
+void XFrames::AppendPlotPoints(const int id, const int series, const double* xy, const size_t count) {
+    WritePlotPoints(id, series, xy, count, false);
+}
+
 // todo: switch to ReactivePlusPlus's BehaviorSubject
 void XFrames::AppendTextToClippedMultiLineTextRenderer(const int id, const std::string& data) {
     const std::lock_guard<std::mutex> dispatchLock(m_commitMutex);

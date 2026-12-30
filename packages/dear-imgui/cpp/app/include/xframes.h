@@ -44,6 +44,8 @@ class XFrames {
     private:
         // SetLogText and AppendLogText: the locks, checks and frame invalidation they share.
         void WriteLogText(int id, const char* text, size_t length, bool replace);
+        // SetPlotPoints and AppendPlotPoints: the same, for a line plot's series.
+        void WritePlotPoints(int id, int series, const double* xy, size_t count, bool replace);
 
         friend class XFramesTest;
         friend class Element;
@@ -243,6 +245,13 @@ class XFrames {
         // is not a clipped-multi-line-text-renderer. Returns once the widget holds the text.
         void SetLogText(int id, const char* text, size_t length);
         void AppendLogText(int id, const char* text, size_t length);
+
+        // Replace or append to one series of a line plot: `count` x, y pairs from `xy`, interleaved; nothing
+        // is parsed (xframes-core ADR 0018). Throws std::invalid_argument for an unknown node, a quarantined
+        // surface, a node that is not a plot-line, a series index it does not have, or a null `xy` with a
+        // nonzero count, before changing anything. Returns once the widget holds the points.
+        void SetPlotPoints(int id, int series, const double* xy, size_t count);
+        void AppendPlotPoints(int id, int series, const double* xy, size_t count);
 
         std::vector<int> GetChildren(int id);
 

@@ -172,38 +172,32 @@ public:
 
     void HandleInternalOp(const json& opDef) override;
 
-    void AppendData(const double x, const double y) {
-        AppendSeriesData(0, x, y);
-    }
+    int SeriesCount() const { return static_cast<int>(m_series.size()); }
 
-    void AppendSeriesData(const int seriesIndex, const double x, const double y) {
-        if (seriesIndex < 0 || seriesIndex >= static_cast<int>(m_series.size())) return;
+    // Points arrive through XFrames::SetPlotPoints and AppendPlotPoints, never as widget operations
+    // (xframes-core ADR 0018): `count` x, y pairs from `xy`. A series keeps its newest dataPointsLimit
+    // points, and passing the limit drops the oldest once per call, not once per point.
+    void SetSeriesPoints(const int seriesIndex, const double* xy, const size_t count) {
         auto& s = m_series[seriesIndex];
-        if (static_cast<int>(s.xValues.size()) >= m_dataPointsLimit) {
-            s.xValues.erase(s.xValues.begin());
-            s.yValues.erase(s.yValues.begin());
-        }
-        s.xValues.push_back(x);
-        s.yValues.push_back(y);
+        s.xValues.clear();
+        s.yValues.clear();
+        AppendSeriesPoints(seriesIndex, xy, count);
     }
 
-    // Replaces the points of each series by index. A null item leaves its series as it is, so one
-    // series can be sent whole without the others.
-    void SetData(const json& seriesData) {
-        for (auto& [key, item] : seriesData.items()) {
-            int idx = std::stoi(key);
-            if (idx < 0 || idx >= static_cast<int>(m_series.size()) || item.is_null()) continue;
-            auto& s = m_series[idx];
-            s.xValues.clear();
-            s.yValues.clear();
-            if (item.contains("data") && item["data"].is_array()) {
-                for (auto& [dkey, d] : item["data"].items()) {
-                    if (d.is_object()) {
-                        s.xValues.push_back(d["x"].template get<double>());
-                        s.yValues.push_back(d["y"].template get<double>());
-                    }
-                }
-            }
+    void AppendSeriesPoints(const int seriesIndex, const double* xy, const size_t count) {
+        auto& s = m_series[seriesIndex];
+        const size_t limit = m_dataPointsLimit > 0 ? static_cast<size_t>(m_dataPointsLimit) : 0;
+        // Only the newest `limit` of the new points can stay, and they leave room for as many old ones.
+        const size_t skipped = count > limit ? count - limit : 0;
+        const size_t added = count - skipped;
+        const size_t kept = s.xValues.size() + added > limit ? limit - added : s.xValues.size();
+        if (kept < s.xValues.size()) {
+            s.xValues.erase(s.xValues.begin(), s.xValues.end() - kept);
+            s.yValues.erase(s.yValues.begin(), s.yValues.end() - kept);
+        }
+        for (size_t i = skipped; i < count; ++i) {
+            s.xValues.push_back(xy[2 * i]);
+            s.yValues.push_back(xy[2 * i + 1]);
         }
     }
 
@@ -214,12 +208,5 @@ public:
 
     void SetAxesAutoFit(const bool enabled) {
         m_axisAutoFit = enabled;
-    }
-
-    void ResetData() {
-        for (auto& s : m_series) {
-            s.xValues.clear();
-            s.yValues.clear();
-        }
     }
 };

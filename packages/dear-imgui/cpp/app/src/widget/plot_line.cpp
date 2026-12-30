@@ -133,26 +133,12 @@ bool PlotLine::HasInternalOps() {
     return true;
 }
 
-// void XFrames::RenderMap(int id, double centerX, double centerY, int zoom)
+// Points are not widget operations (xframes-core ADR 0018): only the axis operations remain.
 void PlotLine::HandleInternalOp(const json& opDef) {
     if (opDef.contains("op") && opDef["op"].is_string()) {
         const auto op = opDef["op"].template get<std::string>();
 
-        if (op == "appendData" && opDef.contains("x") && opDef.contains("y")) {
-            const auto x = opDef["x"].template get<double>();
-            const auto y = opDef["y"].template get<double>();
-
-            AppendData(x, y);
-        } else if (op == "appendSeriesData" && opDef.contains("seriesIndex")
-                   && opDef.contains("x") && opDef.contains("y")) {
-            const auto seriesIndex = opDef["seriesIndex"].template get<int>();
-            const auto x = opDef["x"].template get<double>();
-            const auto y = opDef["y"].template get<double>();
-
-            AppendSeriesData(seriesIndex, x, y);
-        } else if (op == "setData" && opDef.contains("series") && opDef["series"].is_array()) {
-            SetData(opDef["series"]);
-        } else if (op == "setAxesDecimalDigits" && opDef.contains("x") && opDef.contains("y")) {
+        if (op == "setAxesDecimalDigits" && opDef.contains("x") && opDef.contains("y")) {
             const auto x = opDef["x"].template get<int>();
             const auto y = opDef["y"].template get<int>();
 
@@ -161,8 +147,6 @@ void PlotLine::HandleInternalOp(const json& opDef) {
             const auto enabled = opDef["enabled"].template get<bool>();
 
             SetAxesAutoFit(enabled);
-        } else if (op == "resetData") {
-            ResetData();
         }
     }
 };

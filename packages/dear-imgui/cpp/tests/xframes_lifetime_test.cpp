@@ -10,7 +10,8 @@ TEST_F(XFramesQueueTest, ApplicationDiagnosticsReportRetainedHistoryAndMapOverla
     Internal(4, {{"op", "setMarkers"}, {"markers", json::array({{{"lat", 51.5}, {"lon", -0.12}}})}});
     Internal(4, {{"op", "setOverlays"}, {"overlays", json::array({{{"lat", 51.5}, {"lon", -0.12}, {"radiusMeters", 30}}})}});
     for (int i = 0; i < 5; ++i) {
-        Internal(2, {{"op", "appendData"}, {"x", i}, {"y", i}});
+        const double point[] = {static_cast<double>(i), static_cast<double>(i)};
+        xf->AppendPlotPoints(2, 0, point, 1);
         Internal(3, {{"op", "appendData"}, {"x", i}, {"y", i}});
         Internal(4, {{"op", "appendPolylinePoint"}, {"polylineIndex", 0}, {"lat", 51.5}, {"lon", -0.12 + i * .001}});
     }
@@ -34,7 +35,9 @@ TEST_F(XFramesQueueTest, PlotPatchAdoptsDataPointsLimitAndKeepsTheNewestPoints) 
         Create(5, "plot-histogram", three), Create(6, "plot-candlestick", three)});
     const auto append = [&](int from, int to) {
         for (int i = from; i < to; ++i) {
-            for (int id : {2, 3, 4}) Internal(id, {{"op", "appendData"}, {"x", i}, {"y", i}});
+            const double point[] = {static_cast<double>(i), static_cast<double>(i)};
+            xf->AppendPlotPoints(2, 0, point, 1);
+            for (int id : {3, 4}) Internal(id, {{"op", "appendData"}, {"x", i}, {"y", i}});
             Internal(5, {{"op", "appendData"}, {"value", i}});
         }
     };
@@ -71,32 +74,8 @@ TEST_F(XFramesQueueTest, PlotLinePatchAdoptsAxisScales) {
     Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Patch(2, {{"xAxisScale", 2}, {"yAxisScale", 3}})});
     EXPECT_EQ(Node(xf->GetDiagnosticsState(), 2)["state"]["xAxisScale"], 2);
     EXPECT_EQ(Node(xf->GetDiagnosticsState(), 2)["state"]["yAxisScale"], 3);
-    Internal(2, {{"op", "appendData"}, {"x", 1}, {"y", 1}});
-    Frame();
-}
-
-// xframes-core#73: a null item in plot-line's setData leaves its series as it is, so one series can be
-// sent whole without the others; diagnostics report each series. Core requires the feature.
-TEST_F(XFramesQueueTest, PlotLineSetDataSkipsNullSeries) {
-    const auto features = xf->GetCommitState()["commitFeatures"];
-    EXPECT_NE(std::find(features.begin(), features.end(), "lineSeriesByPosition"), features.end());
-    const json series = json::array({{{"label", "A"}}, {{"label", "B"}}, {{"label", "C"}}});
-    Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "plot-line", {{"series", series}})});
-    const auto points = [](int from, int count) {
-        json data = json::array();
-        for (int i = from; i < from + count; ++i) data.push_back({{"x", i}, {"y", i}});
-        return json{{"data", data}};
-    };
-    Internal(2, {{"op", "setData"}, {"series", json::array({points(0, 1), points(10, 2), points(20, 3)})}});
-    Internal(2, {{"op", "setData"}, {"series", json::array({nullptr, points(30, 1)})}});
-    const auto state = Node(xf->GetDiagnosticsState(), 2)["state"];
-    EXPECT_EQ(state["seriesCount"], 3);
-    EXPECT_EQ(state["pointCount"], 5);
-    EXPECT_EQ(state["series"][0], (json{{"label", "A"}, {"count", 1}, {"firstX", 0}, {"lastX", 0}}));
-    EXPECT_EQ(state["series"][1], (json{{"label", "B"}, {"count", 1}, {"firstX", 30}, {"lastX", 30}}));
-    EXPECT_EQ(state["series"][2], (json{{"label", "C"}, {"count", 3}, {"firstX", 20}, {"lastX", 22}}));
-    Internal(2, {{"op", "setData"}, {"series", json::array({json{{"data", json::array()}}})}});
-    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 2)["state"]["series"][0], (json{{"label", "A"}, {"count", 0}, {"firstX", nullptr}, {"lastX", nullptr}}));
+    const double point[] = {1, 1};
+    xf->AppendPlotPoints(2, 0, point, 1);
     Frame();
 }
 
@@ -681,4 +660,82 @@ TEST_F(XFramesQueueTest, LogTextEntryPoints) {
     EXPECT_THROW(xf->AppendLogText(99, first.data(), first.size()), std::invalid_argument);
     EXPECT_EQ(Node(xf->GetDiagnosticsState(), 3)["type"], "unformatted-text");
     Frame();
+}
+
+// xframes-core#78 (ADR 0018): a line plot's points arrive through SetPlotPoints and AppendPlotPoints, a
+// series index and x, y pairs, never as widget operations. A series keeps its newest dataPointsLimit
+// points, trimmed once per call. An unknown node, one that is not a line plot, a series index it does not
+// have and a null pointer with points are refused before anything changes.
+TEST_F(XFramesQueueTest, PlotPointsEntryPoints) {
+    // lineSeriesByPosition said how setData treated a null series; there is no setData now.
+    const auto features = xf->GetCommitState()["commitFeatures"];
+    EXPECT_EQ(std::find(features.begin(), features.end(), "lineSeriesByPosition"), features.end());
+    const json series = json::array({{{"label", "A"}}, {{"label", "B"}}});
+    Publish({{0, {1}}, {1, {2, 3}}, {2, {}}, {3, {}}},
+        {Create(2, "plot-line", {{"series", series}, {"dataPointsLimit", 4}}), Create(3, "plot-bar")});
+    const auto at = [this](int index) { return Node(xf->GetDiagnosticsState(), 2)["state"]["series"][index]; };
+    const auto expect = [&](int index, int count, json firstX, json lastX) {
+        EXPECT_EQ(at(index), (json{{"label", index == 0 ? "A" : "B"}, {"count", count}, {"firstX", firstX}, {"lastX", lastX}})) << index;
+    };
+    const auto pairs = [](int from, int count) {
+        std::vector<double> xy;
+        for (int i = from; i < from + count; ++i) { xy.push_back(i); xy.push_back(i * 10.0); }
+        return xy;
+    };
+    const auto set = [this](int index, const std::vector<double>& xy) { xf->SetPlotPoints(2, index, xy.data(), xy.size() / 2); };
+    const auto append = [this](int index, const std::vector<double>& xy) { xf->AppendPlotPoints(2, index, xy.data(), xy.size() / 2); };
+
+    set(0, pairs(0, 2));
+    expect(0, 2, 0, 1);
+    expect(1, 0, nullptr, nullptr);
+    append(1, pairs(10, 3));
+    expect(1, 3, 10, 12);
+    expect(0, 2, 0, 1);
+    // At the limit: a batch that passes it drops the oldest once; one larger than it keeps its own newest.
+    append(1, pairs(13, 3));
+    expect(1, 4, 12, 15);
+    append(1, pairs(20, 6));
+    expect(1, 4, 22, 25);
+    set(0, pairs(30, 5));
+    expect(0, 4, 31, 34);
+    append(0, pairs(40, 1));
+    expect(0, 4, 32, 40);
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 2)["state"]["pointCount"], 8);
+    // Each point is a pair, x then y.
+    const std::vector<double> one = {7.5, -2.25};
+    set(1, one);
+    expect(1, 1, 7.5, 7.5);
+    // No points: append changes nothing, set clears; a null pointer is allowed with none.
+    xf->AppendPlotPoints(2, 1, nullptr, 0);
+    expect(1, 1, 7.5, 7.5);
+    xf->SetPlotPoints(2, 1, nullptr, 0);
+    expect(1, 0, nullptr, nullptr);
+
+    // The point widget operations are gone; the axis ones stay.
+    for (const auto& op : {json{{"op", "appendData"}, {"x", 1}, {"y", 1}},
+                           json{{"op", "appendSeriesData"}, {"seriesIndex", 0}, {"x", 1}, {"y", 1}},
+                           json{{"op", "setData"}, {"series", json::array({json{{"data", json::array({{{"x", 1}, {"y", 1}}})}}})}},
+                           json{{"op", "resetData"}}}) {
+        Internal(2, op);
+    }
+    expect(0, 4, 32, 40);
+    expect(1, 0, nullptr, nullptr);
+
+    const auto xy = pairs(0, 1);
+    EXPECT_THROW(xf->AppendPlotPoints(99, 0, xy.data(), 1), std::invalid_argument);
+    EXPECT_THROW(xf->SetPlotPoints(3, 0, xy.data(), 1), std::invalid_argument);
+    EXPECT_THROW(xf->AppendPlotPoints(2, 2, xy.data(), 1), std::invalid_argument);
+    EXPECT_THROW(xf->SetPlotPoints(2, -1, xy.data(), 1), std::invalid_argument);
+    EXPECT_THROW(xf->AppendPlotPoints(2, 0, nullptr, 1), std::invalid_argument);
+    EXPECT_THROW(xf->SetPlotPoints(2, 0, nullptr, 1), std::invalid_argument);
+    expect(0, 4, 32, 40);
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 3)["type"], "plot-bar");
+    Frame();
+
+    // A quarantined surface refuses points.
+    OnButtonCreate([] { throw std::runtime_error("injected constructor failure"); });
+    const auto failed = xf->ApplyCommit(Wire({{0, {1}}, {1, {2, 3, 4}}, {2, {}}, {3, {}}, {4, {}}}, {Create(4, "di-button", {{"label", "fail"}})}).dump());
+    ASSERT_EQ(xf->GetCommitState()["surfaceStatus"], "quarantined") << failed.status;
+    EXPECT_THROW(xf->SetPlotPoints(2, 0, xy.data(), 1), std::invalid_argument);
+    EXPECT_THROW(xf->AppendPlotPoints(2, 0, xy.data(), 1), std::invalid_argument);
 }
