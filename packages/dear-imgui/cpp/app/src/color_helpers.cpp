@@ -1,3 +1,4 @@
+#include <charconv>
 #include <cstdio>
 #include <sstream>
 #include <string>
@@ -20,7 +21,7 @@ bool areRGBAValuesValidForImVec4Conversion(const int& r, const int& g, const int
         return false;
     }
 
-    if (a < 0.0f || a > 1.0f) {
+    if (!(a >= 0.0f && a <= 1.0f)) { // NaN too
         return false;
     }
 
@@ -62,13 +63,44 @@ std::optional<ImVec4> RGBAtoIV4(int r, int g, int b) {
     return RGBAtoIV4(r, g, b, 1.0f);
 }
 
+namespace {
+// CSSColorParser reads #rgb and #rrggbb but not #rgba and #rrggbbaa: their alpha digits are read
+// here, and the rest by the parser.
+std::optional<CSSColorParser::Color> readCSSColor(std::string css) {
+    std::erase(css, ' '); // as the parser does
+    const auto digits = css.size() - 1;
+    if (!css.starts_with('#') || (digits != 4 && digits != 8)) {
+        return CSSColorParser::parse(css);
+    }
+
+    const auto alphaDigits = digits / 4;
+    const char* end = css.data() + css.size();
+    unsigned alpha = 0;
+    if (std::from_chars(end - alphaDigits, end, alpha, 16).ptr != end) {
+        return std::nullopt;
+    }
+
+    auto maybeColor = CSSColorParser::parse(css.substr(0, css.size() - alphaDigits));
+    if (maybeColor.has_value()) {
+        maybeColor->a = (alphaDigits == 1 ? alpha * 17 : alpha) / 255.0f;
+    }
+
+    return maybeColor;
+}
+}
+
+// The string's own alpha, multiplied by a.
 std::optional<ImVec4> HEXAtoIV4(const std::string& hex, float a) {
-    auto maybeColor = CSSColorParser::parse(hex);
+    if (!(a >= 0.0f && a <= 1.0f)) {
+        return std::nullopt;
+    }
+
+    auto maybeColor = readCSSColor(hex);
 
     if (maybeColor.has_value()) {
         CSSColorParser::Color& color = maybeColor.value();
 
-        return RGBAtoIV4(color.r, color.g, color.b, a);
+        return RGBAtoIV4(color.r, color.g, color.b, color.a * a);
     }
 
     return std::nullopt;

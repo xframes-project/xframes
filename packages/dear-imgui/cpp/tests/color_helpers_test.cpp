@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
+#include <limits>
 
 #include "color_helpers.h"
 
@@ -59,6 +60,18 @@ TEST(HEXAtoIV4, returnsNulloptWhenItFailsToParseValue) {
     auto result = HEXAtoIV4("");
 
     EXPECT_THAT(result, Eq(std::nullopt));
+}
+
+TEST(HEXAtoIV4, returnsNulloptWhenTheAlphaDigitsAreNotHex) {
+    EXPECT_THAT(HEXAtoIV4("#ff0000zz"), Eq(std::nullopt));
+    EXPECT_THAT(HEXAtoIV4("#f00z"), Eq(std::nullopt));
+}
+
+// The string's alpha and the one it is given are each from 0 to 1, not only their product.
+TEST(HEXAtoIV4, returnsNulloptForAnAlphaOutsideZeroToOne) {
+    EXPECT_THAT(HEXAtoIV4("rgba(0, 0, 0, 0.5)", 1.5f), Eq(std::nullopt));
+    EXPECT_THAT(HEXAtoIV4("rgba(0, 0, 0, nan)"), Eq(std::nullopt));
+    EXPECT_THAT(HEXAtoIV4("#000000", std::numeric_limits<float>::quiet_NaN()), Eq(std::nullopt));
 }
 
 TEST(HEXAtoIV4, handlesFullLengthHexValuesWithDefaultAlphaValue) {

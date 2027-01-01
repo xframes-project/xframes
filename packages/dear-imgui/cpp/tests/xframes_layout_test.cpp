@@ -188,6 +188,36 @@ TEST_F(XFramesQueueTest, WidgetKeepsEveryStyleVarValueACommitAccepts) {
     EXPECT_FLOAT_EQ(spacing.y, 4.5f);
 }
 
+// A colour is a CSS string or [CSS string, alpha]. The string keeps its own alpha, which a tuple's
+// alpha multiplies: a translucent colour must not reach the widget opaque (#63).
+TEST_F(XFramesQueueTest, WidgetKeepsTheAlphaOfEveryColourForm) {
+    struct Case { ImGuiCol key; json color; ImVec4 expected; };
+    const std::array cases{
+        Case{ImGuiCol_Text, "rgba(255, 0, 0, 0.5)", {1, 0, 0, 0.5f}},
+        Case{ImGuiCol_Border, "transparent", {0, 0, 0, 0}},
+        Case{ImGuiCol_FrameBg, "#FF000080", {1, 0, 0, 128 / 255.0f}},
+        Case{ImGuiCol_Button, "#0f08", {0, 1, 0, 136 / 255.0f}},
+        Case{ImGuiCol_Header, json::array({"rgba(0, 0, 255, 0.5)", 0.5}), {0, 0, 1, 0.25f}},
+        Case{ImGuiCol_PlotLines, json::array({"#0000ff", 0.4}), {0, 0, 1, 0.4f}},
+    };
+    json colors = json::object();
+    for (const auto& c : cases) colors[std::to_string(c.key)] = c.color;
+    Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "unformatted-text", {{"text", "Encrypt"}, {"style", {{"colors", colors}}}})});
+    const auto* widget = dynamic_cast<StyledWidget*>(ElementAt(2));
+    ASSERT_TRUE(widget && widget->m_style && widget->m_style.value()->maybeBase);
+    const auto& kept = widget->m_style.value()->maybeBase->maybeColors;
+    ASSERT_TRUE(kept);
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.color.dump());
+        ASSERT_TRUE(kept->contains(c.key));
+        const auto color = kept->at(c.key);
+        EXPECT_FLOAT_EQ(color.x, c.expected.x);
+        EXPECT_FLOAT_EQ(color.y, c.expected.y);
+        EXPECT_FLOAT_EQ(color.z, c.expected.z);
+        EXPECT_FLOAT_EQ(color.w, c.expected.w);
+    }
+}
+
 // ImGui draws a bullet text with the bullet and twice the frame padding before its text, and an
 // empty one as the bullet alone. Yoga must lay it out at that size, or in a row the next sibling
 // is drawn over it.
