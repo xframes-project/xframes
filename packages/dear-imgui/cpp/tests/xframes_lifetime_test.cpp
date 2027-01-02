@@ -547,7 +547,7 @@ static std::optional<std::pair<float, float>> DrawnIn(ImU32 colour) {
 }
 
 // A coloured row above an uncoloured one: the first row's text is drawn in its colour and nothing in
-// its band is drawn in the theme's text colour; the second row's text, below it, is (#89).
+// its band is drawn in the theme's text colour; the second row's text, below it, is (xframes-core #89).
 static void ExpectFirstRowInRedSecondInTheme() {
     const auto red = DrawnIn(IM_COL32(255, 0, 0, 255));
     ASSERT_TRUE(red) << "nothing was drawn in the coloured row's colour";
