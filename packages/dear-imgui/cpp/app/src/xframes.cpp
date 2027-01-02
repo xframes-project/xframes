@@ -55,7 +55,6 @@
 #include "widget/plot_histogram.h"
 #include "widget/plot_pie_chart.h"
 #include "widget/progress_bar.h"
-#include "widget/plot_candlestick.h"
 #include "widget/plot_heatmap.h"
 #include "widget/plot_line.h"
 #include "widget/plot.h"
@@ -242,7 +241,6 @@ json XFrames::BuildDiagnosticsStateUnlocked() {
         if (auto* plot = dynamic_cast<PlotLine*>(element.get())) record["state"] = plot->GetDiagnosticsState();
         if (auto* plot = dynamic_cast<PlotScatter*>(element.get())) record["state"] = plot->GetDiagnosticsState();
         if (auto* plot = dynamic_cast<PlotHistogram*>(element.get())) record["state"] = plot->GetDiagnosticsState();
-        if (auto* plot = dynamic_cast<PlotCandlestick*>(element.get())) record["state"] = plot->GetDiagnosticsState();
         if (auto* plot = dynamic_cast<Plot*>(element.get())) record["state"] = plot->GetDiagnosticsState();
         if (auto* item = dynamic_cast<PlotItem*>(element.get())) record["state"] = item->GetDiagnosticsState();
         if (auto* map = dynamic_cast<MapView*>(element.get())) record["state"] = map->GetDiagnosticsState();
@@ -364,9 +362,9 @@ void XFrames::SetUpElementCreatorFunctions() {
     m_element_init_fn["plot-line"] = &makeWidget<PlotLine>;
     m_element_init_fn["plot-pie-chart"] = &makeWidget<PlotPieChart>;
     m_element_init_fn["plot-scatter"] = &makeWidget<PlotScatter>;
-    m_element_init_fn["plot-candlestick"] = &makeWidget<PlotCandlestick>;
     m_element_init_fn["plot"] = &makeWidget<Plot>;
     m_element_init_fn["plot-item-line"] = &makeWidget<PlotLineItem>;
+    m_element_init_fn["plot-item-candles"] = &makeWidget<PlotCandlesItem>;
 
     m_element_init_fn["item-tooltip"] = &makeWidget<ItemTooltip>;
 
@@ -972,6 +970,23 @@ void XFrames::SetPlotPoints(const int id, const int series, const double* xy, co
 
 void XFrames::AppendPlotPoints(const int id, const int series, const double* xy, const size_t count) {
     WritePlotPoints(id, series, xy, count, false);
+}
+
+void XFrames::SetCandles(const int id, const double* rows, const size_t count) {
+    {
+        const std::lock_guard<std::mutex> dispatchLock(m_commitMutex);
+        if (m_surfaceQuarantined) throw std::invalid_argument("Unknown node or quarantined surface");
+        const std::lock_guard<std::mutex> lock(m_elements_mutex);
+        const auto it = m_elements.find(id);
+        if (it == m_elements.end()) throw std::invalid_argument("Unknown node or quarantined surface");
+        auto* candles = dynamic_cast<PlotCandlesItem*>(it->second.get());
+        if (!candles) throw std::invalid_argument("Node is not a plot-item-candles");
+        if (count > 0 && !rows) throw std::invalid_argument("Candle rows are null");
+        candles->SetRows(rows, count);
+        m_frameScheduler.Invalidate(xframes::FrameReason::Imperative);
+        if (m_diagnosticsEnabled.load(std::memory_order_relaxed)) m_diagnosticsLastInternalOpMs[id] = DiagnosticsNowMs();
+    }
+    m_frameScheduler.Notify();
 }
 
 // todo: switch to ReactivePlusPlus's BehaviorSubject

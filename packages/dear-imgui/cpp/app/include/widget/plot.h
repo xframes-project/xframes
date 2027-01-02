@@ -62,6 +62,55 @@ private:
     void ReadProps(const json& def);
 };
 
+// plot-item-candles: a candle per row of time, open, high, low and close (ADR 0019). A candle is drawn in
+// the rising colour when it closes at or above its open, else in the falling one, and its body is half as
+// wide as the smallest gap between consecutive times, so candles never overlap, whatever the interval and
+// with intervals missing. Its rows arrive through XFrames::SetCandles, set whole, never as widget
+// operations; there is no append. It keeps its newest dataPointsLimit rows. Hovered, its tooltip shows the
+// candle nearest the pointer, formatted as the axes format values, in the theme's text colour.
+class PlotCandlesItem final : public PlotItem {
+public:
+    struct Row { double time, open, high, low, close; };
+
+private:
+    std::string m_label;
+    ImVec4 m_risingColor = ImVec4(0.0f, 1.0f, 112 / 255.0f, 1.0f);
+    ImVec4 m_fallingColor = ImVec4(218 / 255.0f, 13 / 255.0f, 79 / 255.0f, 1.0f);
+    bool m_showTooltip = true;
+    int m_dataPointsLimit = 6000;
+    std::vector<Row> m_rows;
+    // The body width in x-axis units: half the smallest gap between consecutive times.
+    double m_width = 0.5;
+    // What the tooltip showed on the last frame drawn, for the diagnostics; empty for nothing.
+    std::vector<std::string> m_tooltipText;
+
+public:
+    PlotCandlesItem(XFrames* view, const int id) : PlotItem(view, id) { m_type = "plot-item-candles"; }
+
+    static std::unique_ptr<PlotCandlesItem> makeWidget(const json& widgetDef, std::optional<WidgetStyle> maybeStyle, XFrames* view) {
+        auto item = std::make_unique<PlotCandlesItem>(view, widgetDef["id"].template get<int>());
+        item->ReadProps(widgetDef);
+        return item;
+    }
+
+    void Patch(const json& widgetPatchDef, XFrames* view) override;
+
+    void Draw() override;
+
+    json GetDiagnosticsState() const override;
+
+    // Replaces the rows with the newest dataPointsLimit of `count` rows of five doubles.
+    void SetRows(const double* rows, size_t count);
+
+private:
+    void ReadProps(const json& def);
+    // Drops all but the newest dataPointsLimit rows.
+    void KeepNewest();
+    // Sets the body width from the rows' times: half the smallest gap between consecutive ones.
+    void MeasureWidth();
+    void DrawTooltip(ImDrawList* drawList);
+};
+
 // plot: the composite plot (ADR 0019). A measured leaf of the layout tree, at the natural size every
 // plot has, whose children are plot items, and only plot items, which it draws in child order in its
 // one ImPlot plot. It reads PlotOptions' properties (axis labels, legend, automatic fitting), a typed

@@ -1,4 +1,9 @@
 // The composite plot and its items (xframes-core #87, ADR 0019).
+#include <array>
+
+#include <implot.h>
+#include <implot_internal.h>
+
 #include "xframes_test_support.h"
 
 namespace {
@@ -177,4 +182,201 @@ TEST_F(XFramesQueueTest, CompositePlotDrawsACrosshairOnlyWhenAskedTo) {
         frames(1);
         Publish({{0, {1}}, {1, {}}});
     }
+}
+
+// The candles item (xframes-core #51, ADR 0019).
+namespace {
+using CandleRows = std::vector<std::array<double, 5>>;
+
+// Rows of time, open, high, low and close, flattened as SetCandles takes them.
+std::vector<double> Flat(const CandleRows& rows) {
+    std::vector<double> flat;
+    for (const auto& row : rows) flat.insert(flat.end(), row.begin(), row.end());
+    return flat;
+}
+
+// The one plot ImPlot knows of, in a test that draws one, or null.
+const ImPlotPlot* OnlyPlot() {
+    auto& plots = ImPlot::GetCurrentContext()->Plots;
+    return plots.GetBufSize() == 1 ? plots.GetByIndex(0) : nullptr;
+}
+}
+
+// A candles item reports its label, colours, tooltip switch, limit and rows, as it was created and as it
+// is patched. Its rows arrive through SetCandles, set whole, never as widget operations; no rows clears
+// them. It keeps its newest dataPointsLimit rows, and a patched limit keeps the newest (#72). An unknown
+// node, a node that is not a candles item, a null pointer with rows and a quarantined surface are refused
+// before anything changes.
+TEST_F(XFramesQueueTest, CandlesItemReportsWhatItWasSent) {
+    Publish({{0, {1}}, {1, {2}}, {2, {3, 4, 5}}, {3, {}}, {4, {}}, {5, {}}}, {Create(2, "plot"),
+        Create(3, "plot-item-candles", {{"label", "BTC/USD"}, {"risingColor", "#26c281"}, {"fallingColor", "rgb(240, 80, 80)"},
+            {"showTooltip", false}, {"dataPointsLimit", 3}}),
+        Create(4, "plot-item-candles"), Create(5, "plot-item-line")});
+    const auto state = [this](int id) { return Node(xf->GetDiagnosticsState(), id)["state"]; };
+    const auto props = [&](int id) {
+        const auto s = state(id);
+        return json{{"label", s.at("label")}, {"risingColor", s.at("risingColor")}, {"fallingColor", s.at("fallingColor")},
+            {"showTooltip", s.at("showTooltip")}, {"rowsLimit", s.at("rowsLimit")}};
+    };
+    const auto rows = [&](int id) {
+        const auto s = state(id);
+        return json{{"rowCount", s.at("rowCount")}, {"firstRow", s.at("firstRow")}, {"lastRow", s.at("lastRow")}};
+    };
+    const auto expectedRows = [](int count, json first, json last) { return json{{"rowCount", count}, {"firstRow", first}, {"lastRow", last}}; };
+    const auto row = [](int i) { return std::array<double, 5>{i * 5.0, 10.0 + i, 12.0 + i, 9.0 + i, 11.5 + i}; };
+    const auto reported = [&](int i) { const auto r = row(i); return json(std::vector<double>(r.begin(), r.end())); };
+
+    EXPECT_EQ(props(3), (json{{"label", "BTC/USD"}, {"risingColor", "#26c281ff"}, {"fallingColor", "#f05050ff"},
+        {"showTooltip", false}, {"rowsLimit", 3}}));
+    EXPECT_EQ(props(4), (json{{"label", ""}, {"risingColor", "#00ff70ff"}, {"fallingColor", "#da0d4fff"},
+        {"showTooltip", true}, {"rowsLimit", 6000}})) << "an item given nothing";
+    EXPECT_EQ(rows(3), expectedRows(0, nullptr, nullptr));
+
+    auto flat = Flat({row(0), row(1)});
+    xf->SetCandles(3, flat.data(), 2);
+    EXPECT_EQ(rows(3), expectedRows(2, reported(0), reported(1)));
+    flat = Flat({row(0), row(1), row(2), row(3), row(4)});
+    xf->SetCandles(3, flat.data(), 5);
+    EXPECT_EQ(rows(3), expectedRows(3, reported(2), reported(4))) << "rows set whole keep the newest under the limit";
+
+    // A patch: a new label, colours with their alpha, the tooltip on and a lower limit, which keeps the newest.
+    Publish({{0, {1}}, {1, {2}}, {2, {3, 4, 5}}, {3, {}}, {4, {}}, {5, {}}}, {Patch(3, {{"label", "Price"},
+        {"risingColor", json::array({"#0000ff", 0.5})}, {"fallingColor", "red"}, {"showTooltip", true}, {"dataPointsLimit", 2}})});
+    EXPECT_EQ(props(3), (json{{"label", "Price"}, {"risingColor", "#0000ff80"}, {"fallingColor", "#ff0000ff"},
+        {"showTooltip", true}, {"rowsLimit", 2}}));
+    EXPECT_EQ(rows(3), expectedRows(2, reported(3), reported(4)));
+    Publish({{0, {1}}, {1, {2}}, {2, {3, 4, 5}}, {3, {}}, {4, {}}, {5, {}}}, {Patch(3, {{"dataPointsLimit", 5}})});
+    EXPECT_EQ(rows(3), expectedRows(2, reported(3), reported(4))) << "a higher limit brings back nothing";
+    EXPECT_EQ(props(3)["rowsLimit"], 5);
+    Frame();
+
+    // Refused, changing nothing: an unknown node, the plot, a line item, a node, and null rows with a count.
+    const auto one = Flat({row(9)});
+    EXPECT_THROW(xf->SetCandles(99, one.data(), 1), std::invalid_argument);
+    EXPECT_THROW(xf->SetCandles(2, one.data(), 1), std::invalid_argument);
+    EXPECT_THROW(xf->SetCandles(5, one.data(), 1), std::invalid_argument);
+    EXPECT_THROW(xf->SetCandles(1, one.data(), 1), std::invalid_argument);
+    EXPECT_THROW(xf->SetCandles(3, nullptr, 1), std::invalid_argument);
+    EXPECT_EQ(rows(3), expectedRows(2, reported(3), reported(4)));
+    EXPECT_EQ(state(5)["pointCount"], 0);
+
+    // No rows clears them; a null pointer is allowed with none.
+    xf->SetCandles(3, nullptr, 0);
+    EXPECT_EQ(rows(3), expectedRows(0, nullptr, nullptr));
+    Frame();
+
+    // A quarantined surface refuses rows.
+    OnButtonCreate([] { throw std::runtime_error("injected constructor failure"); });
+    const auto failed = xf->ApplyCommit(Wire({{0, {1}}, {1, {2, 6}}, {2, {3, 4, 5}}, {3, {}}, {4, {}}, {5, {}}, {6, {}}},
+        {Create(6, "di-button", {{"label", "fail"}})}).dump());
+    ASSERT_EQ(xf->GetCommitState()["surfaceStatus"], "quarantined") << failed.status;
+    EXPECT_THROW(xf->SetCandles(3, one.data(), 1), std::invalid_argument);
+}
+
+// The candle width comes from the smallest gap between consecutive times, whatever the interval and
+// with intervals missing: each body is half that gap wide, so candles never overlap. With fewer than two
+// times, or none apart, the gap is one x-axis unit. Rows the limit drops no longer count.
+TEST_F(XFramesQueueTest, CandleWidthComesFromTheSmallestGap) {
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {Create(2, "plot"), Create(3, "plot-item-candles", {{"dataPointsLimit", 3}})});
+    const auto width = [&](const std::vector<double>& times) {
+        CandleRows rows;
+        for (double time : times) rows.push_back({time, 1, 2, 0.5, 1.5});
+        const auto flat = Flat(rows);
+        xf->SetCandles(3, flat.data(), rows.size());
+        return Node(xf->GetDiagnosticsState(), 3)["state"].at("width").get<double>();
+    };
+    EXPECT_EQ(width({100, 160, 175}), 7.5) << "a gap of 15 between the second and third";
+    EXPECT_EQ(width({0, 60, 120}), 30) << "one-minute candles";
+    EXPECT_EQ(width({0, 5, 10}), 2.5) << "five-second candles";
+    EXPECT_EQ(width({0, 0.25, 10}), 0.125) << "a gap below one unit";
+    EXPECT_EQ(width({10}), 0.5) << "one candle";
+    EXPECT_EQ(width({}), 0.5) << "none";
+    EXPECT_EQ(width({10, 10, 30}), 10) << "equal times are no gap";
+    EXPECT_EQ(width({0, 1, 21, 41}), 10) << "the limit drops the row at 0, and its gap of 1";
+    Frame();
+}
+
+// The tooltip finds the candle nearest the pointer, at any interval, and shows its time, open, high,
+// low and close, formatted as the axes format values (here UTC times and two decimal places), with no
+// currency sign. Switched off, or with the pointer off the plot, it shows nothing.
+TEST_F(XFramesQueueTest, CandleTooltipShowsTheCandleNearestThePointer) {
+    const double t0 = 1767225600;  // 2026-01-01 00:00:00 UTC
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {Create(2, "plot", {{"axisAutoFit", true}, {"xAxisScale", 1},
+        {"yAxisDecimalDigits", 2}, {"style", {{"width", 600}, {"height", 400}}}}), Create(3, "plot-item-candles")});
+    // Five-second candles, with those at 15, 20 and 25 missing.
+    const auto flat = Flat({{t0, 10.5, 12, 9.25, 11}, {t0 + 5, 11, 13.75, 10, 12.5}, {t0 + 10, 12.5, 12.5, 8, 8.5},
+        {t0 + 30, 8.5, 9, 7, 7.25}});
+    xf->SetCandles(3, flat.data(), 4);
+    const auto frames = [this](int count) {
+        for (int i = 0; i < count; ++i) { xf->m_frameScheduler.Invalidate(xframes::FrameReason::Imperative); Frame(); }
+    };
+    frames(2);
+    auto& io = ImGui::GetIO();
+    const auto tooltipAt = [&](double time) {
+        const ImPlotPlot* plot = OnlyPlot();
+        if (!plot) { ADD_FAILURE() << "the plot is drawn"; return json("no plot"); }
+        const ImPlotRange& range = plot->Axes[ImAxis_X1].Range;
+        const float x = plot->PlotRect.Min.x + static_cast<float>((time - range.Min) / range.Size()) * plot->PlotRect.GetWidth();
+        io.AddMousePosEvent(x, plot->PlotRect.GetCenter().y);
+        frames(3);
+        return Node(xf->GetDiagnosticsState(), 3)["state"].at("tooltipText");
+    };
+    EXPECT_EQ(tooltipAt(t0 + 7), json::array({"Time: 1/1/26 12:00:05am", "Open: 11.00", "High: 13.75", "Low: 10.00", "Close: 12.50"}))
+        << "nearer 5 than 10";
+    EXPECT_EQ(tooltipAt(t0 + 21), json::array({"Time: 1/1/26 12:00:30am", "Open: 8.50", "High: 9.00", "Low: 7.00", "Close: 7.25"}))
+        << "across the missing candles, nearer 30 than 10";
+    EXPECT_EQ(tooltipAt(t0 + 0.5).at(0), "Time: 1/1/26 12:00:00am");
+    EXPECT_EQ(tooltipAt(t0 + 9).at(0), "Time: 1/1/26 12:00:10am");
+
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {Patch(3, {{"showTooltip", false}})});
+    EXPECT_EQ(tooltipAt(t0 + 7), nullptr) << "switched off";
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {Patch(3, {{"showTooltip", true}})});
+    EXPECT_NE(tooltipAt(t0 + 7), nullptr);
+    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    frames(2);
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 3)["state"].at("tooltipText"), nullptr) << "the pointer off the plot";
+}
+
+// With axisAutoFit the plot fits its axes to the candles on every frame, so they follow new rows: each
+// candle's lows, highs and body are inside them.
+TEST_F(XFramesQueueTest, CandlesAreFittedOnEveryFrameWithAxisAutoFit) {
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {Create(2, "plot", {{"axisAutoFit", true}}), Create(3, "plot-item-candles")});
+    auto flat = Flat({{100, 12, 20, 10, 15}, {110, 15, 16, 11, 12}});
+    xf->SetCandles(3, flat.data(), 2);
+    Frame();
+    Frame();
+    const ImPlotPlot* plot = OnlyPlot();
+    ASSERT_NE(plot, nullptr);
+    auto x = plot->Axes[ImAxis_X1].Range, y = plot->Axes[ImAxis_Y1].Range;
+    EXPECT_TRUE(x.Min <= 97.5 && x.Max >= 112.5) << x.Min << ", " << x.Max;
+    EXPECT_TRUE(y.Min <= 10 && y.Max >= 20) << y.Min << ", " << y.Max;
+    flat = Flat({{1000, 52, 60, 50, 55}, {1010, 55, 56, 51, 52}});
+    xf->SetCandles(3, flat.data(), 2);
+    Frame();
+    Frame();
+    x = plot->Axes[ImAxis_X1].Range, y = plot->Axes[ImAxis_Y1].Range;
+    EXPECT_TRUE(x.Min <= 997.5 && x.Max >= 1012.5 && x.Min > 112.5) << x.Min << ", " << x.Max;
+    EXPECT_TRUE(y.Min <= 50 && y.Max >= 60 && y.Min > 20) << y.Min << ", " << y.Max;
+}
+
+// Without axisAutoFit the plot fits its axes to the candles on its first frame only, and then leaves them
+// where the user pans and zooms them.
+TEST_F(XFramesQueueTest, CandlesAreFittedOnlyOnThePlotsFirstFrameWithoutAxisAutoFit) {
+    Publish({{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}}, {Create(2, "plot", {{"axisAutoFit", false}}), Create(3, "plot-item-candles")});
+    auto flat = Flat({{100, 12, 20, 10, 15}, {110, 15, 16, 11, 12}});
+    xf->SetCandles(3, flat.data(), 2);
+    Frame();
+    Frame();
+    const ImPlotPlot* plot = OnlyPlot();
+    ASSERT_NE(plot, nullptr);
+    const auto x = plot->Axes[ImAxis_X1].Range, y = plot->Axes[ImAxis_Y1].Range;
+    EXPECT_TRUE(x.Min <= 97.5 && x.Max >= 112.5) << x.Min << ", " << x.Max;
+    EXPECT_TRUE(y.Min <= 10 && y.Max >= 20) << y.Min << ", " << y.Max;
+    flat = Flat({{1000, 52, 60, 50, 55}, {1010, 55, 56, 51, 52}});
+    xf->SetCandles(3, flat.data(), 2);
+    Frame();
+    Frame();
+    EXPECT_EQ(plot->Axes[ImAxis_X1].Range.Min, x.Min);
+    EXPECT_EQ(plot->Axes[ImAxis_X1].Range.Max, x.Max);
+    EXPECT_EQ(plot->Axes[ImAxis_Y1].Range.Max, y.Max);
 }

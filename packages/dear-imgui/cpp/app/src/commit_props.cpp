@@ -146,7 +146,7 @@ void ValidateCommitProps(const std::string& type, const nlohmann::json& props, b
     }
     // "plot" is the composite plot, and "plot-item-" kinds are its items (xframes-core ADR 0019).
     if (type == "plot" || type.starts_with("plot-")) {
-        for (auto key : {"axisAutoFit", "showLegend", "normalize", "crosshair"}) if (props.contains(key)) Check(props[key].is_boolean(), key);
+        for (auto key : {"axisAutoFit", "showLegend", "normalize", "crosshair", "showTooltip"}) if (props.contains(key)) Check(props[key].is_boolean(), key);
         for (auto key : {"scaleMin", "scaleMax", "angle0"}) if (props.contains(key)) Check(Number(props[key]), key);
         Int(props, "dataPointsLimit", 1); Int(props, "legendLocation", 0, 15);
         Int(props, "xAxisDecimalDigits", 0, 9); Int(props, "yAxisDecimalDigits", 0, 9);
@@ -162,7 +162,7 @@ void ValidateCommitProps(const std::string& type, const nlohmann::json& props, b
             }
         }
     }
-    for (auto key : {"color", "defaultColor", "bullColor", "bearColor"})
+    for (auto key : {"color", "defaultColor", "risingColor", "fallingColor"})
         if (props.contains(key)) Color(props[key]);
     if (type == "di-table") {
         if (create || (props.contains("columns") && !props["columns"].is_null())) {

@@ -108,7 +108,7 @@ export type CanvasImperativeHandle = {
 ## Existing patterns to follow
 
 - **ColorIndicator** (`color_indicator.cpp`) — simplest ImDrawList usage: `GetWindowDrawList()`, `AddCircleFilled`/`AddRectFilled`, `Dummy()` to advance cursor
-- **PlotCandlestick** (`plot_candlestick.cpp`) — loops through data arrays calling ImDrawList methods, `HandleInternalOp` for batch data updates
+- **PlotCandlesItem** (`plot.cpp`) — an item of the composite plot; loops through its rows calling ImDrawList methods, its rows set whole through `XFrames::SetCandles`
 - **Table** (`table.cpp`) — `HandleInternalOp` with `setData`/`appendData` pattern for batch JSON command processing
 
 ## What this unlocks

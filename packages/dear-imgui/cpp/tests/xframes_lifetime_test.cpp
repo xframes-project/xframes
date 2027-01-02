@@ -28,11 +28,12 @@ TEST_F(XFramesQueueTest, ApplicationDiagnosticsReportRetainedHistoryAndMapOverla
     EXPECT_EQ(map["lastOverlayRadiusMeters"], 30);
 }
 
-// #72: a patched limit is adopted; a lower one drops the oldest points at once.
+// #72: a patched limit is adopted; a lower one drops the oldest points at once. A composite plot's items
+// are checked with each item (xframes_plot_test.cpp).
 TEST_F(XFramesQueueTest, PlotPatchAdoptsDataPointsLimitAndKeepsTheNewestPoints) {
     const json three = {{"dataPointsLimit", 3}};
-    Publish({{0, {1}}, {1, {2, 3, 4, 5, 6}}, {2, {}}, {3, {}}, {4, {}}, {5, {}}, {6, {}}}, {Create(2, "plot-line", three), Create(3, "plot-scatter", three), Create(4, "plot-bar", three),
-        Create(5, "plot-histogram", three), Create(6, "plot-candlestick", three)});
+    Publish({{0, {1}}, {1, {2, 3, 4, 5}}, {2, {}}, {3, {}}, {4, {}}, {5, {}}}, {Create(2, "plot-line", three), Create(3, "plot-scatter", three), Create(4, "plot-bar", three),
+        Create(5, "plot-histogram", three)});
     const auto append = [&](int from, int to) {
         for (int i = from; i < to; ++i) {
             const double point[] = {static_cast<double>(i), static_cast<double>(i)};
@@ -41,19 +42,16 @@ TEST_F(XFramesQueueTest, PlotPatchAdoptsDataPointsLimitAndKeepsTheNewestPoints) 
             Internal(5, {{"op", "appendData"}, {"value", i}});
         }
     };
-    json candles = json::array();
-    for (int i = 0; i < 3; ++i) candles.push_back({{"date", i}, {"open", i}, {"close", i}, {"low", i}, {"high", i}});
-    append(0, 3); Internal(6, {{"op", "setData"}, {"data", candles}});
+    append(0, 3);
     const auto patchAll = [&](int limit) {
         const json props = {{"dataPointsLimit", limit}};
-        Publish({{0, {1}}, {1, {2, 3, 4, 5, 6}}, {2, {}}, {3, {}}, {4, {}}, {5, {}}, {6, {}}},
-            {Patch(2, props), Patch(3, props), Patch(4, props), Patch(5, props), Patch(6, props)});
+        Publish({{0, {1}}, {1, {2, 3, 4, 5}}, {2, {}}, {3, {}}, {4, {}}, {5, {}}},
+            {Patch(2, props), Patch(3, props), Patch(4, props), Patch(5, props)});
     };
     const auto expectAll = [&](int count, int limit) {
         const auto state = xf->GetDiagnosticsState();
-        for (int id : {2, 3, 5, 6}) {
-            // The candlestick has no append; it keeps the two candles the first patch left it.
-            EXPECT_EQ(Node(state, id)["state"]["pointCount"], id == 6 ? 2 : count) << id;
+        for (int id : {2, 3, 5}) {
+            EXPECT_EQ(Node(state, id)["state"]["pointCount"], count) << id;
             EXPECT_EQ(Node(state, id)["state"]["pointsLimit"], limit) << id;
         }
         EXPECT_EQ(Node(state, 4)["state"]["series"][0]["count"], count);
@@ -163,7 +161,7 @@ TEST_F(XFramesQueueTest, PublicationGuardedNullRemovalPreservesWidgetData) {
     Internal(2, {{"op", "appendData"}, {"x", 12}, {"y", 21}}); Internal(3, {{"op", "setData"}, {"data", json::array({{{"v", 19}}})}});
     const auto before = xf->GetDiagnosticsState();
     Publish({{0, {1}}, {1, {2, 3, 4, 5, 6}}, {2, {}}, {3, {}}, {4, {}}, {5, {}}, {6, {}}}, {
-        Patch(2, {{"series", nullptr}, {"bullColor", nullptr}}), Patch(3, {{"columns", nullptr}, {"contextMenuItems", nullptr}, {"clipRows", nullptr}}),
+        Patch(2, {{"series", nullptr}, {"risingColor", nullptr}}), Patch(3, {{"columns", nullptr}, {"contextMenuItems", nullptr}, {"clipRows", nullptr}}),
         Create(4, "multi-slider", {{"numValues", nullptr}, {"decimalDigits", nullptr}, {"defaultValues", nullptr}}),
         Create(5, "color-indicator", {{"color", nullptr}}), Create(6, "di-window"),
         Patch(6, {{"title", nullptr}, {"width", nullptr}, {"height", nullptr}}),

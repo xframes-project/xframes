@@ -1,6 +1,11 @@
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <utility>
 
 #include <imgui.h>
+#include <implot.h>
+#include <implot_internal.h>
 
 #include "color_helpers.h"
 #include "widget/plot.h"
@@ -39,6 +44,122 @@ void PlotLineItem::Draw() {
 json PlotLineItem::GetDiagnosticsState() const {
     return {{"label", m_label}, {"markerStyle", m_markerStyle}, {"color", m_color ? json(IV4toHexRGBA(*m_color)) : json(nullptr)},
         {"pointsLimit", m_dataPointsLimit}, {"pointCount", m_xs.size()}, {"firstX", FirstOrNull(m_xs)}, {"lastX", LastOrNull(m_xs)}};
+}
+
+void PlotCandlesItem::ReadProps(const json& def) {
+    if (def.contains("label") && def["label"].is_string()) m_label = def["label"].get<std::string>();
+    if (def.contains("risingColor"))
+        if (const auto color = extractColor(def["risingColor"])) m_risingColor = *color;
+    if (def.contains("fallingColor"))
+        if (const auto color = extractColor(def["fallingColor"])) m_fallingColor = *color;
+    if (def.contains("showTooltip") && def["showTooltip"].is_boolean()) m_showTooltip = def["showTooltip"].get<bool>();
+    if (def.contains("dataPointsLimit") && def["dataPointsLimit"].is_number_integer()) {
+        m_dataPointsLimit = def["dataPointsLimit"].get<int>();
+        KeepNewest();
+        MeasureWidth();
+    }
+}
+
+void PlotCandlesItem::Patch(const json& widgetPatchDef, XFrames* view) {
+    Widget::Patch(widgetPatchDef, view);
+    ReadProps(widgetPatchDef);
+}
+
+void PlotCandlesItem::SetRows(const double* rows, const size_t count) {
+    // Only the newest dataPointsLimit rows can stay.
+    const size_t limit = m_dataPointsLimit > 0 ? static_cast<size_t>(m_dataPointsLimit) : 0;
+    const size_t skipped = count > limit ? count - limit : 0;
+    m_rows.clear();
+    m_rows.reserve(count - skipped);
+    for (size_t i = skipped; i < count; ++i) {
+        const double* row = rows + 5 * i;
+        m_rows.push_back({row[0], row[1], row[2], row[3], row[4]});
+    }
+    MeasureWidth();
+}
+
+void PlotCandlesItem::KeepNewest() {
+    const size_t limit = m_dataPointsLimit > 0 ? static_cast<size_t>(m_dataPointsLimit) : 0;
+    if (m_rows.size() > limit) m_rows.erase(m_rows.begin(), m_rows.end() - static_cast<std::ptrdiff_t>(limit));
+}
+
+void PlotCandlesItem::MeasureWidth() {
+    // Half the smallest gap between consecutive times, so candles never overlap; with no gap, one x-axis unit.
+    double gap = 0;
+    for (size_t i = 1; i < m_rows.size(); ++i) {
+        const double step = std::abs(m_rows[i].time - m_rows[i - 1].time);
+        if (step > 0 && (gap == 0 || step < gap)) gap = step;
+    }
+    m_width = (gap > 0 ? gap : 1.0) / 2;
+}
+
+void PlotCandlesItem::Draw() {
+    m_tooltipText.clear();
+    if (m_rows.empty()) return;
+    if (!ImPlot::BeginItem(m_label.c_str())) return;
+    // The legend shows the rising colour.
+    ImPlot::GetCurrentItem()->Color = ImGui::GetColorU32(m_risingColor);
+    const double half = m_width / 2;
+    // The plot fits its axes to every candle when it fits them: on every frame with axisAutoFit, else on its first.
+    if (ImPlot::FitThisFrame())
+        for (const Row& row : m_rows) {
+            ImPlot::FitPoint(ImPlotPoint(row.time - half, row.low));
+            ImPlot::FitPoint(ImPlotPoint(row.time + half, row.high));
+        }
+    ImDrawList* drawList = ImPlot::GetPlotDrawList();
+    for (const Row& row : m_rows) {
+        const ImU32 color = ImGui::GetColorU32(row.close < row.open ? m_fallingColor : m_risingColor);
+        drawList->AddLine(ImPlot::PlotToPixels(row.time, row.low), ImPlot::PlotToPixels(row.time, row.high), color);
+        drawList->AddRectFilled(ImPlot::PlotToPixels(row.time - half, std::max(row.open, row.close)),
+            ImPlot::PlotToPixels(row.time + half, std::min(row.open, row.close)), color);
+    }
+    if (m_showTooltip && ImPlot::IsPlotHovered()) DrawTooltip(drawList);
+    ImPlot::EndItem();
+}
+
+void PlotCandlesItem::DrawTooltip(ImDrawList* drawList) {
+    // The candle nearest the pointer, at any interval: rows need not be evenly spaced, nor sorted.
+    const double pointer = ImPlot::GetPlotMousePos().x;
+    const Row* nearest = &m_rows.front();
+    for (const Row& row : m_rows)
+        if (std::abs(row.time - pointer) < std::abs(nearest->time - pointer)) nearest = &row;
+    // A band over it, one and a half bodies wide.
+    const float left = ImPlot::PlotToPixels(nearest->time - 0.75 * m_width, 0).x;
+    const float right = ImPlot::PlotToPixels(nearest->time + 0.75 * m_width, 0).x;
+    const float top = ImPlot::GetPlotPos().y;
+    drawList->AddRectFilled(ImVec2(left, top), ImVec2(right, top + ImPlot::GetPlotSize().y), IM_COL32(128, 128, 128, 64));
+
+    // Formatted as the axes format values, with no currency sign: a time with its date, to the second, as
+    // ImPlot's style writes dates and times; any other value as its axis labels it.
+    const ImPlotPlot& plot = *ImPlot::GetCurrentPlot();
+    const ImPlotAxis& xAxis = plot.Axes[plot.CurrentX];
+    const ImPlotAxis& yAxis = plot.Axes[plot.CurrentY];
+    char buffer[64];
+    if (xAxis.Scale == ImPlotScale_Time) {
+        const ImPlotStyle& style = ImPlot::GetStyle();
+        ImPlot::FormatDateTime(ImPlotTime::FromDouble(nearest->time), buffer, static_cast<int>(sizeof buffer),
+            ImPlotDateTimeSpec(ImPlotDateFmt_DayMoYr, ImPlotTimeFmt_HrMinS, style.Use24HourClock, style.UseISO8601));
+    } else ImPlot::LabelAxisValue(xAxis, nearest->time, buffer, static_cast<int>(sizeof buffer));
+    m_tooltipText.push_back(std::string("Time: ") + buffer);
+    for (const auto& [name, value] : {std::pair{"Open: ", nearest->open}, std::pair{"High: ", nearest->high},
+             std::pair{"Low: ", nearest->low}, std::pair{"Close: ", nearest->close}}) {
+        ImPlot::LabelAxisValue(yAxis, value, buffer, static_cast<int>(sizeof buffer));
+        m_tooltipText.push_back(name + std::string(buffer));
+    }
+    // In the theme's text colour.
+    if (ImGui::BeginTooltip()) {
+        for (const auto& line : m_tooltipText) ImGui::TextUnformatted(line.c_str());
+        ImGui::EndTooltip();
+    }
+}
+
+json PlotCandlesItem::GetDiagnosticsState() const {
+    const auto row = [](const Row& r) { return json::array({r.time, r.open, r.high, r.low, r.close}); };
+    return {{"label", m_label}, {"risingColor", IV4toHexRGBA(m_risingColor)}, {"fallingColor", IV4toHexRGBA(m_fallingColor)},
+        {"showTooltip", m_showTooltip}, {"rowsLimit", m_dataPointsLimit}, {"rowCount", m_rows.size()},
+        {"firstRow", m_rows.empty() ? json(nullptr) : row(m_rows.front())},
+        {"lastRow", m_rows.empty() ? json(nullptr) : row(m_rows.back())}, {"width", m_width},
+        {"tooltipText", m_tooltipText.empty() ? json(nullptr) : json(m_tooltipText)}};
 }
 
 void Plot::ReadProps(const json& def) {

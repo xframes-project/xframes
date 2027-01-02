@@ -259,6 +259,13 @@ class XFrames {
         void SetPlotPoints(int id, int series, const double* xy, size_t count);
         void AppendPlotPoints(int id, int series, const double* xy, size_t count);
 
+        // Replace a candles item's rows (xframes-core ADR 0019): `count` rows of five doubles from `rows`, time,
+        // open, high, low and close; nothing is parsed, and no rows clears them. There is no append. The item
+        // keeps its newest dataPointsLimit rows. Throws std::invalid_argument for an unknown node, a
+        // quarantined surface, a node that is not a plot-item-candles, or a null `rows` with a nonzero count,
+        // before changing anything. Returns once the item holds the rows.
+        void SetCandles(int id, const double* rows, size_t count);
+
         std::vector<int> GetChildren(int id);
 
         json GetAvailableFonts();
