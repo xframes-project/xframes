@@ -208,13 +208,13 @@ Interactive slippy map rendering OpenStreetMap raster tiles via a tile-grid mode
 
 QuickJS-NG is embedded for scripted canvas rendering. The bindings expose ImDrawList drawing primitives to JavaScript running in a QuickJS context.
 
-**Key file:** `cpp/tests/quickjs_draw_bindings.h` (header-only, lives in tests/ until Stage 4 integrates into app/).
+**Key file:** `cpp/app/include/quickjs_draw_bindings.h` (header-only; `cpp/tests/quickjs_draw_bindings.h` only includes it).
 
 **`DrawContext`** struct is stored as the QuickJS context opaque pointer (`JS_SetContextOpaque`/`JS_GetContextOpaque`). It holds an `ImDrawList*` (set per-frame by the Canvas widget's `Render()`) and an `ImVec2 offset` (screen-space translation from `GetCursorScreenPos`).
 
 **14 bound JS functions:** `drawLine`, `drawRect`, `drawRectFilled`, `drawCircle`, `drawCircleFilled`, `drawTriangle`, `drawTriangleFilled`, `drawText`, `drawPolyline`, `drawBezierCubic`, `drawNgon`, `drawNgonFilled`, `drawEllipse`, `drawEllipseFilled`. Each extracts args from JSValue, parses CSS color strings, applies coordinate offset, and calls `ImDrawList::AddXxx()`.
 
-**Color handling:** CSS color strings are parsed via `extractColor()` from `color_helpers.h`, then converted to `ImU32` via `ImGui::ColorConvertFloat4ToU32()` (pure math, no ImGui context needed).
+**Color handling:** CSS color strings are parsed to `ImU32` by `parseCSSColor()` (`draw_context.h`), which reads them with `readCSSColor()` from `color_helpers.h`, the reader `extractColor()` uses, so `#rgba` and `#rrggbbaa` keep their alpha. Each `DrawContext` caches the colours it has parsed; a string that is not a colour draws white. No ImGui context needed.
 
 **Testing pattern:** `DrawContext.recording = true` with `drawList = nullptr` captures call parameters into a `std::vector<DrawCall>` for verification without needing an ImGui/GL context. Tests verify argument parsing, color conversion, offset application, and null-safety.
 

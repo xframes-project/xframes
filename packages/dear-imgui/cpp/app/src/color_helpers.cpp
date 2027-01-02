@@ -63,7 +63,6 @@ std::optional<ImVec4> RGBAtoIV4(int r, int g, int b) {
     return RGBAtoIV4(r, g, b, 1.0f);
 }
 
-namespace {
 // CSSColorParser reads #rgb and #rrggbb but not #rgba and #rrggbbaa: their alpha digits are read
 // here, and the rest by the parser.
 std::optional<CSSColorParser::Color> readCSSColor(std::string css) {
@@ -86,7 +85,6 @@ std::optional<CSSColorParser::Color> readCSSColor(std::string css) {
     }
 
     return maybeColor;
-}
 }
 
 // The string's own alpha, multiplied by a.

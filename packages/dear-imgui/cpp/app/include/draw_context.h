@@ -6,7 +6,7 @@
 #include <functional>
 #include <unordered_map>
 
-#include "csscolorparser.hpp"
+#include "color_helpers.h"
 
 // Bridge between scripted draw calls and ImDrawList.
 // In production, drawList points to the JsCanvas/LuaCanvas widget's ImDrawList (set per-frame).
@@ -28,8 +28,8 @@ struct DrawContext {
     std::unordered_map<std::string, ImU32> colorCache;
 };
 
-// Parse CSS color string (e.g. "#FF0000", "red") to ImU32.
-// Calls CSSColorParser directly — no JSON wrapper, no float round-trip.
+// Parse CSS color string (e.g. "#FF0000", "#ff000080", "red") to ImU32; white when it is not a colour.
+// Reads it with readCSSColor, as extractColor does — no JSON wrapper, and the channels stay bytes.
 // Optional DrawContext* enables per-widget color cache (most scripts use <10 distinct colors).
 inline ImU32 parseCSSColor(const char* colorStr, DrawContext* dc = nullptr) {
     if (dc) {
@@ -37,7 +37,7 @@ inline ImU32 parseCSSColor(const char* colorStr, DrawContext* dc = nullptr) {
         if (it != dc->colorCache.end()) return it->second;
     }
 
-    auto maybeColor = CSSColorParser::parse(std::string(colorStr));
+    auto maybeColor = readCSSColor(colorStr);
     if (!maybeColor.has_value()) return IM_COL32(255, 255, 255, 255);
 
     const auto& c = maybeColor.value();

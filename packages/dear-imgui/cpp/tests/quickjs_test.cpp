@@ -445,6 +445,8 @@ TEST_F(QuickJSDrawTest, ParseCSSColorValues) {
     EXPECT_EQ(parseCSSColor("#000000"), IM_COL32(0, 0, 0, 255));
     EXPECT_EQ(parseCSSColor("red"),     IM_COL32(255, 0, 0, 255));
     EXPECT_EQ(parseCSSColor("white"),   IM_COL32(255, 255, 255, 255));
+    EXPECT_EQ(parseCSSColor("#ff000080"), IM_COL32(255, 0, 0, 0x80));
+    EXPECT_EQ(parseCSSColor("#f008"),     IM_COL32(255, 0, 0, 0x88));
 }
 
 // Offset applied to rect coordinates
@@ -503,9 +505,25 @@ TEST_F(QuickJSDrawTest, ColorParsingRGBA) {
     EXPECT_EQ(color, expected);
 }
 
+// A script's #rrggbbaa keeps its alpha, also when it is read again from the widget's cache.
+TEST_F(QuickJSDrawTest, ColorParsingHexAlphaInScript) {
+    JSValue r = eval("drawCircleFilled(0, 0, 10, '#ff000080'); drawCircleFilled(0, 0, 10, '#ff000080')");
+    ASSERT_FALSE(JS_IsException(r));
+    JS_FreeValue(ctx, r);
+
+    ASSERT_EQ(dc.recorded.size(), 2u);
+    EXPECT_EQ(dc.recorded[0].color, IM_COL32(255, 0, 0, 0x80));
+    EXPECT_EQ(dc.recorded[1].color, IM_COL32(255, 0, 0, 0x80));
+}
+
 // Invalid color string falls back to white
 TEST_F(QuickJSDrawTest, ColorParsingInvalid) {
     EXPECT_EQ(parseCSSColor("notacolor"), IM_COL32(255, 255, 255, 255));
+}
+
+// An alpha that is not hexadecimal falls back to white
+TEST_F(QuickJSDrawTest, ColorParsingBadAlphaDigit) {
+    EXPECT_EQ(parseCSSColor("#ff0000zz"), IM_COL32(255, 255, 255, 255));
 }
 
 // Empty string falls back to white

@@ -17,6 +17,10 @@ bool isImVec4ValidForRGBAConversion(const ImVec4& imVec4);
 std::optional<ImVec4> RGBAtoIV4(int r, int g, int b, float a);
 std::optional<ImVec4> RGBAtoIV4(int r, int g, int b);
 
+// The engine's one reader of CSS colour strings: what CSSColorParser reads, and #rgba and
+// #rrggbbaa with their alpha. nullopt when the string is not a colour.
+std::optional<CSSColorParser::Color> readCSSColor(std::string css);
+
 std::optional<ImVec4> HEXAtoIV4(const std::string& hex, float a);
 std::optional<ImVec4> HEXAtoIV4(const std::string& hex);
 
