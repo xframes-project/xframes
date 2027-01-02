@@ -188,6 +188,25 @@ TEST_F(XFramesQueueTest, WidgetKeepsEveryStyleVarValueACommitAccepts) {
     EXPECT_FLOAT_EQ(spacing.y, 4.5f);
 }
 
+// The app-wide theme keeps every number it is sent, as the float ImGui's style holds, as a widget's style
+// variables do (xframes-core #65): a fractional and a negative scalar, a whole one sent as a float, and
+// vectors of fractional, negative and float-encoded values. It keeps a boolean too.
+TEST_F(XFramesQueueTest, ThemeKeepsEveryNumberItIsSent) {
+    xf->PatchStyle({{"alpha", 0.5}, {"frameRounding", -2}, {"windowRounding", 11.0}, {"indentSpacing", 12.25},
+        {"framePadding", json::array({11.0, 7.0})}, {"itemSpacing", json::array({-1, 4.5})}, {"antiAliasedFill", false}});
+    const ImGuiStyle& style = ImGui::GetStyle();
+    EXPECT_FLOAT_EQ(style.Alpha, 0.5f);
+    EXPECT_FLOAT_EQ(style.FrameRounding, -2.0f);
+    EXPECT_FLOAT_EQ(style.WindowRounding, 11.0f);
+    EXPECT_FLOAT_EQ(style.IndentSpacing, 12.25f);
+    EXPECT_FLOAT_EQ(style.FramePadding.x, 11.0f);
+    EXPECT_FLOAT_EQ(style.FramePadding.y, 7.0f);
+    EXPECT_FLOAT_EQ(style.ItemSpacing.x, -1.0f);
+    EXPECT_FLOAT_EQ(style.ItemSpacing.y, 4.5f);
+    EXPECT_FALSE(style.AntiAliasedFill);
+    Frame();
+}
+
 // A colour is a CSS string or [CSS string, alpha]. The string keeps its own alpha, which a tuple's
 // alpha multiplies: a translucent colour must not reach the widget opaque (#63).
 TEST_F(XFramesQueueTest, WidgetKeepsTheAlphaOfEveryColourForm) {

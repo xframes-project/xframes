@@ -716,15 +716,17 @@ void XFrames::RenderDebugWindow() {
     ImGui::End();
 }
 
+// The theme keeps every number it is sent, as ImGui's style holds it: a fractional or negative one, and a
+// whole one sent as a float, as a widget's style variables do (xframes-core #65).
 template <typename T>
 void XFrames::ExtractNumberFromStyleDef(const json& styleDef, const char* key, T& value) {
-    if (styleDef.contains(key) && styleDef[key].is_number_unsigned()) {
+    if (styleDef.contains(key) && styleDef[key].is_number()) {
         value = styleDef[key].template get<T>();
     }
 };
 
 void XFrames::ExtractBooleanFromStyleDef(const json& styleDef, const char* key, bool& value) {
-    if (styleDef.contains(key) && styleDef[key].is_number_unsigned()) {
+    if (styleDef.contains(key) && styleDef[key].is_boolean()) {
         value = styleDef[key].template get<bool>();
     }
 };
