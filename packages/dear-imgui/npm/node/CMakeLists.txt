@@ -168,6 +168,7 @@ add_library(${PROJECT_NAME} SHARED
         ${APP}/src/widget/plot_pie_chart.cpp
         ${APP}/src/widget/plot_line.cpp
         ${APP}/src/widget/plot_scatter.cpp
+        ${APP}/src/widget/plot.cpp
         ${APP}/src/widget/separator.cpp
         ${APP}/src/widget/separator_text.cpp
         ${APP}/src/widget/progress_bar.cpp

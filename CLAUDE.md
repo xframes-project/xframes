@@ -72,7 +72,8 @@ The shared C++ library is not a standalone CMake target — it is compiled as so
 **Class hierarchy:**
 ```
 Element → Widget → StyledWidget → (Button, Checkbox, InputText, Table, Window, ...)
-                                → PlotWidget → (PlotLine, PlotBar, PlotScatter, PlotHistogram, ...)
+                                → PlotWidget → (PlotLine, PlotBar, PlotScatter, PlotHistogram, Plot, ...)
+                  → PlotItem → (PlotLineItem)
 ```
 
 **Key classes:**
@@ -138,6 +139,12 @@ Wraps `ImPlot::PlotBars`. Parallel `double` vectors for X (positions) and Y (hei
 
 Wraps `ImPlot::PlotScatter`. Parallel `double` vectors for X/Y; props `axisAutoFit`, `dataPointsLimit`. Its points are not widget operations (xframes-core ADR 0018): they arrive through `XFrames::SetPlotPoints` and `AppendPlotPoints` (`xf_set_points`, `xf_append_points`) as series 0, its only series, and are trimmed to the limit once per call. Its one internal op is `setAxesAutoFit`.
 
+## Composite Plot
+
+`plot` (xframes-core ADR 0019, #87) draws its children, plot items, together in its one ImPlot plot. It is a measured leaf of the layout tree at the natural size every plot has, and its items are not in the layout tree at all: a commit does not insert them into Yoga (`Element::ChildrenInLayout`). It draws them itself (`m_handlesChildrenWithinRenderMethod`), in child order, each under its node's ID, so a later item is drawn in front and a reorder changes only what is in front. A commit refuses, as `invalid_relationship`, a `plot` that owns anything but plot items, a plot item (a `plot-item-` kind) whose parent is not a `plot`, container 0 included, and a plot item that owns anything. Props: `xAxisLabel`, `yAxisLabel`, `axisAutoFit` (honoured on both axes), `showLegend`, `legendLocation`, `xAxisScale` and `yAxisScale` (ImPlotScale; on a time axis values are UNIX seconds, shown in UTC), `xAxisDecimalDigits` and `yAxisDecimalDigits` (0 is ImPlot's own format), and `crosshair` (ImPlotFlags_Crosshairs: the pointer is hidden over the plot area and crosshairs drawn). No internal ops. Diagnostics state: every prop, and `itemCount`.
+
+`plot-item-line` (`PlotLineItem`) is a line through its points. Props: `label` (names it in the legend; empty or from `##` leaves it out), `markerStyle` (ImPlotMarker, -1 for none), `color` (a CSS colour or `[CSS colour, alpha]`; null is ImPlot's next automatic colour) and `dataPointsLimit`. Its points arrive through `SetPlotPoints` and `AppendPlotPoints` as series 0, its only series (they take a line plot's series, a scatter plot's series 0 and a line item's, and refuse every other kind), and it keeps its newest `dataPointsLimit` of them, trimmed once per call; a patched limit keeps the newest. No internal ops. Diagnostics state: `label`, `markerStyle`, `color` (`"#rrggbbaa"` or null), `pointsLimit`, `pointCount`, `firstX` and `lastX`.
+
 ## PlotHeatmap Widget
 
 Wraps `ImPlot::PlotHeatmap`. Different data model from other plots: flat 1D array of `rows × cols` doubles (row-major). Props: `axisAutoFit`, `scaleMin`, `scaleMax` (0/0 = auto-scale), `colormap` (ImPlotColormap enum, default `Viridis`). Internal ops: `setData` (with `rows`, `cols`, `values` array), `resetData`, `setAxesAutoFit`. No `appendData` — heatmaps are batch-only. `setPlotHeatmapData(id, rows, cols, values)` is the dedicated setter on `WidgetRegistrationService`. Bounds are set to `(0,0)-(cols,rows)` so cells map 1:1 to plot coordinates.
@@ -174,7 +181,7 @@ Uses `imgui_stdlib.h` for `std::string`-based input — no buffer size limits or
 
 **Child and window** (ADR 0014 in xframes-core): a `Child` is drawn at its box, as an element is, and reads no `width` or `height` props; an empty side opens at `FLT_MIN`, because ImGui reads 0 as "to the window's edge". A `Window` (`di-window`) is a layout root: its node is out of its parent's flow, its children are placed from its content origin, and after every style application its node is sized to the content region it was last drawn with. A resize is laid out from the next frame. The root's window, which covers the display, has `ImGuiWindowFlags_NoBringToFrontOnFocus`, so a click on it never brings it in front of a `Window`.
 
-**Plots:** every plot kind derives from `PlotWidget`, a measured leaf drawn across its box; each kind draws its plot in `RenderPlot(size)`, which `PlotWidget::Render` calls under the widget's ID. Given no size it is laid out at ImPlot's `PlotDefaultSize` (400×300), or as much of it as there is room for; a Yoga `width`/`height`, or a width it is stretched to as in a column, overrides it. A plot whose box has a side under a pixel (0, as Yoga rounds) draws nothing, since ImPlot draws a side of 0 at its default size. A commit that gives a plot children is refused as `invalid_relationship`.
+**Plots:** every plot kind derives from `PlotWidget`, a measured leaf drawn across its box; each kind draws its plot in `RenderPlot(size)`, which `PlotWidget::Render` calls under the widget's ID. Given no size it is laid out at ImPlot's `PlotDefaultSize` (400×300), or as much of it as there is room for; a Yoga `width`/`height`, or a width it is stretched to as in a column, overrides it. A plot whose box has a side under a pixel (0, as Yoga rounds) draws nothing, since ImPlot draws a side of 0 at its default size. A commit that gives a plot children is refused as `invalid_relationship`, except the composite plot (`plot`), whose children are plot items and only plot items (see Composite Plot).
 
 ## Tab Widget
 

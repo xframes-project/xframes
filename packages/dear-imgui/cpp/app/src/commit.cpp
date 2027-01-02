@@ -137,7 +137,7 @@ bool IsCommitElementType(const std::string& type) {
         "node", "group", "child", "di-window", "separator", "collapsing-header", "tab-bar", "tab-item", "tree-node",
         "di-table", "virtual-table", "clipped-multi-line-text-renderer", "di-image", "map-view", "di-js-canvas", "di-lua-canvas",
         "di-janet-canvas", "plot-bar", "plot-heatmap", "plot-histogram", "plot-line", "plot-pie-chart", "plot-scatter",
-        "plot-candlestick", "item-tooltip", "color-indicator", "combo", "slider", "input-text", "multi-slider",
+        "plot-candlestick", "plot", "plot-item-line", "item-tooltip", "color-indicator", "combo", "slider", "input-text", "multi-slider",
         "checkbox", "color-picker", "di-button", "progress-bar", "separator-text", "bullet-text", "unformatted-text",
         "disabled-text", "text-wrap"};
     return types.contains(type);
@@ -148,8 +148,26 @@ bool IsMeasuredElementType(const std::string& type) {
         "combo", "input-text", "multi-slider", "slider", "separator-text", "bullet-text", "unformatted-text",
         "disabled-text", "di-table", "virtual-table", "di-image", "clipped-multi-line-text-renderer", "separator", "progress-bar",
         "color-indicator", "plot-line", "plot-bar", "plot-scatter", "plot-histogram", "plot-heatmap", "plot-pie-chart",
-        "plot-candlestick"};
+        "plot-candlestick", "plot"};
     return types.contains(type);
+}
+
+namespace {
+bool IsPlotItemType(const std::string& type) { return type.starts_with("plot-item-"); }
+
+// A measured leaf owns nothing, except a composite plot, which owns plot items and only plot items;
+// a plot item is a leaf whose parent is always a composite plot (xframes-core ADR 0019). `parent` is
+// null for container 0.
+void RequireChildren(const ValidationNode* parent, bool hasChildren) {
+    if (!parent || !hasChildren) return;
+    Require(parent->type == "plot" || !parent->measured, "invalid_relationship", "A measured Yoga leaf cannot own children");
+    Require(!IsPlotItemType(parent->type), "invalid_relationship", "A plot item cannot own children");
+}
+void RequireChild(const ValidationNode* parent, const ValidationNode& child) {
+    if (parent && parent->type == "plot")
+        Require(IsPlotItemType(child.type), "invalid_relationship", "A composite plot owns only plot items");
+    else Require(!IsPlotItemType(child.type), "invalid_relationship", "A plot item belongs to a composite plot");
+}
 }
 
 PublicationPlan ValidatePublication(CommitBatch& batch, ValidationTree tree,
@@ -198,13 +216,14 @@ PublicationPlan ValidatePublication(CommitBatch& batch, ValidationTree tree,
     for (int parent : parents) {
         const auto& children = plan.children.at(parent);
         try {
-            Require(parent == 0 || children.empty() || !tree.nodes.at(parent).measured,
-                "invalid_relationship", "A measured Yoga leaf cannot own children");
+            const ValidationNode* parentNode = parent == 0 ? nullptr : &tree.nodes.at(parent);
+            RequireChildren(parentNode, !children.empty());
             std::unordered_set<int> unique;
             for (int child : children) {
                 Require(unique.insert(child).second, "duplicate_child", "A child list cannot contain duplicate IDs");
                 Require(child != parent, "cycle", "A node cannot contain itself");
                 Require(tree.nodes.contains(child), "missing_target", "Child does not exist in the complete candidate");
+                RequireChild(parentNode, tree.nodes.at(child));
                 Require(managedIds.contains(child) || created.contains(child), "ownership_conflict", "Child is not owned by this surface");
                 Require(parent == 0 || !tree.nodes.at(child).root, "invalid_relationship", "Root nodes can only attach to container 0");
                 Require(owners.emplace(child, parent).second, "multiple_parents", "Final child has multiple owners");
@@ -305,14 +324,15 @@ ChangedPublicationPlan ValidateChangedPublication(CommitBatch& batch, const Appl
     for (int parent : parents) {
         const auto& children = *assigned.at(parent);
         try {
-            Require(parent == 0 || children.empty() || !node(parent)->measured,
-                "invalid_relationship", "A measured Yoga leaf cannot own children");
+            const auto parentNode = parent == 0 ? std::nullopt : node(parent);
+            RequireChildren(parentNode ? &*parentNode : nullptr, !children.empty());
             std::unordered_set<int> unique;
             for (int child : children) {
                 Require(unique.insert(child).second, "duplicate_child", "A child list cannot contain duplicate IDs");
                 Require(child != parent, "cycle", "A node cannot contain itself");
                 const auto childNode = node(child);
                 Require(childNode.has_value(), "missing_target", "Child does not exist in the complete candidate");
+                RequireChild(parentNode ? &*parentNode : nullptr, *childNode);
                 Require(managedIds.contains(child) || created.contains(child), "ownership_conflict", "Child is not owned by this surface");
                 Require(parent == 0 || !childNode->root, "invalid_relationship", "Root nodes can only attach to container 0");
                 Require(owners.emplace(child, parent).second, "multiple_parents", "Final child has multiple owners");

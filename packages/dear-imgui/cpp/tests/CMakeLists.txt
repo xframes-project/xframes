@@ -172,6 +172,7 @@ add_executable(Google_Tests_run
         ../app/src/widget/plot_pie_chart.cpp
         ../app/src/widget/plot_line.cpp
         ../app/src/widget/plot_scatter.cpp
+        ../app/src/widget/plot.cpp
         ../app/src/widget/separator.cpp
         ../app/src/widget/separator_text.cpp
         ../app/src/widget/progress_bar.cpp
@@ -212,6 +213,7 @@ add_executable(Google_Tests_run
         xframes_controlled_values_test.cpp
         xframes_layout_test.cpp
         xframes_lifetime_test.cpp
+        xframes_plot_test.cpp
         imgui_activity_test.cpp
         frame_scheduler_test.cpp
         screenshot_writer_test.cpp

@@ -26,7 +26,9 @@ void String(const json& props, const char* key, bool required = false) {
     if (required || props.contains(key)) Check(props.contains(key) && props[key].is_string(), key);
 }
 void Color(const json& value) {
-    if (value.is_null()) return; // extractColor retains the existing color on removal
+    // extractColor retains the existing color on removal; a plot item reads null as ImPlot's automatic
+    // colour (xframes-core ADR 0019).
+    if (value.is_null()) return;
     Check(value.is_string() || (value.is_array() && value.size() == 2 && value[0].is_string() &&
         Number(value[1]) && value[1] >= 0 && value[1] <= 1), "color (CSS string or [CSS string, alpha])");
 }
@@ -142,8 +144,9 @@ void ValidateCommitProps(const std::string& type, const nlohmann::json& props, b
         }
         GuardedInt(props, "decimalDigits", 0, 9);
     }
-    if (type.starts_with("plot-")) {
-        for (auto key : {"axisAutoFit", "showLegend", "normalize"}) if (props.contains(key)) Check(props[key].is_boolean(), key);
+    // "plot" is the composite plot, and "plot-item-" kinds are its items (xframes-core ADR 0019).
+    if (type == "plot" || type.starts_with("plot-")) {
+        for (auto key : {"axisAutoFit", "showLegend", "normalize", "crosshair"}) if (props.contains(key)) Check(props[key].is_boolean(), key);
         for (auto key : {"scaleMin", "scaleMax", "angle0"}) if (props.contains(key)) Check(Number(props[key]), key);
         Int(props, "dataPointsLimit", 1); Int(props, "legendLocation", 0, 15);
         Int(props, "xAxisDecimalDigits", 0, 9); Int(props, "yAxisDecimalDigits", 0, 9);

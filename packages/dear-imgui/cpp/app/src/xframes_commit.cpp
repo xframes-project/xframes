@@ -192,6 +192,7 @@ void XFrames::ApplyCompleteChildLists(PublicationPlan& plan, std::vector<int>& d
         m_hierarchy[parent] = children;
         if (parent == 0 || !relink.contains(parent)) continue;
         auto* element = m_elements.at(parent).get();
+        if (!element->ChildrenInLayout()) continue;
         for (size_t index = 0; index < children.size(); ++index)
             element->m_layoutNode->InsertChild(m_elements.at(children[index])->m_layoutNode.get(), index);
         element->m_maxBottomDirty = true;
@@ -230,6 +231,7 @@ void XFrames::ApplyChangedChildLists(const ChangedPublicationPlan& plan, std::ve
         m_hierarchy[parent] = children;
         if (parent == 0 || !relink.contains(parent)) continue;
         auto* element = m_elements.at(parent).get();
+        if (!element->ChildrenInLayout()) continue;
         for (size_t index = 0; index < children.size(); ++index)
             element->m_layoutNode->InsertChild(m_elements.at(children[index])->m_layoutNode.get(), index);
         element->m_maxBottomDirty = true;

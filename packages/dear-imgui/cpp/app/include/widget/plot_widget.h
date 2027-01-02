@@ -51,7 +51,6 @@ public:
         ImGui::PopID();
     }
 
-protected:
     // Drops the oldest of `values` until at most `limit` remain, as appending past the limit does.
     static void KeepNewest(std::vector<double>& values, const int limit) {
         if (static_cast<int>(values.size()) > limit) values.erase(values.begin(), values.end() - limit);
@@ -75,6 +74,7 @@ protected:
         }
     }
 
+protected:
     // Draws the plot, beginning it at `size`, its box.
     virtual void RenderPlot(const ImVec2& size) = 0;
 };

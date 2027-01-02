@@ -26,6 +26,15 @@ void Widget::SetChildrenDisplay(XFrames* view, YGDisplay display) const {
     view->SetChildrenDisplay(m_id, display);
 };
 
+std::vector<Element*> Widget::ChildElements() const {
+    std::vector<Element*> children;
+    if (const auto it = m_view->m_hierarchy.find(m_id); it != m_view->m_hierarchy.end())
+        for (const int id : it->second)
+            if (const auto element = m_view->m_elements.find(id); element != m_view->m_elements.end())
+                children.push_back(element->second.get());
+    return children;
+}
+
 void Widget::Patch(const json& elementPatchDef, XFrames* view) {
     Element::Patch(elementPatchDef, view);
 };

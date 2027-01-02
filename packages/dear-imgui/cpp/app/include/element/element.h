@@ -86,6 +86,10 @@ class Element {
 
         virtual void HandleChildren(XFrames* view, const std::optional<ImRect>& parentViewport);
 
+        // Whether its children are laid out in it. A composite plot's items are not: they have no box
+        // (xframes-core ADR 0019), so a commit keeps them out of the layout tree.
+        virtual bool ChildrenInLayout() const { return true; }
+
         bool ShouldRenderContent(const std::optional<ImRect>& viewport) const;
 
         virtual bool ShouldRender(XFrames* view) const;

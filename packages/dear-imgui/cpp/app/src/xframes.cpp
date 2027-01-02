@@ -58,6 +58,7 @@
 #include "widget/plot_candlestick.h"
 #include "widget/plot_heatmap.h"
 #include "widget/plot_line.h"
+#include "widget/plot.h"
 #include "widget/plot_scatter.h"
 #include "widget/separator.h"
 #include "widget/separator_text.h"
@@ -242,6 +243,8 @@ json XFrames::BuildDiagnosticsStateUnlocked() {
         if (auto* plot = dynamic_cast<PlotScatter*>(element.get())) record["state"] = plot->GetDiagnosticsState();
         if (auto* plot = dynamic_cast<PlotHistogram*>(element.get())) record["state"] = plot->GetDiagnosticsState();
         if (auto* plot = dynamic_cast<PlotCandlestick*>(element.get())) record["state"] = plot->GetDiagnosticsState();
+        if (auto* plot = dynamic_cast<Plot*>(element.get())) record["state"] = plot->GetDiagnosticsState();
+        if (auto* item = dynamic_cast<PlotItem*>(element.get())) record["state"] = item->GetDiagnosticsState();
         if (auto* map = dynamic_cast<MapView*>(element.get())) record["state"] = map->GetDiagnosticsState();
         if (auto* text = dynamic_cast<ClippedMultiLineTextRenderer*>(element.get()))
             record["state"] = text->GetDiagnosticsState();
@@ -362,6 +365,8 @@ void XFrames::SetUpElementCreatorFunctions() {
     m_element_init_fn["plot-pie-chart"] = &makeWidget<PlotPieChart>;
     m_element_init_fn["plot-scatter"] = &makeWidget<PlotScatter>;
     m_element_init_fn["plot-candlestick"] = &makeWidget<PlotCandlestick>;
+    m_element_init_fn["plot"] = &makeWidget<Plot>;
+    m_element_init_fn["plot-item-line"] = &makeWidget<PlotLineItem>;
 
     m_element_init_fn["item-tooltip"] = &makeWidget<ItemTooltip>;
 
@@ -942,16 +947,19 @@ void XFrames::WritePlotPoints(const int id, const int series, const double* xy, 
         const std::lock_guard<std::mutex> lock(m_elements_mutex);
         const auto it = m_elements.find(id);
         if (it == m_elements.end()) throw std::invalid_argument("Unknown node or quarantined surface");
-        // A line plot has its series; a scatter plot has series 0.
+        // A line plot has its series; a scatter plot and a line item have series 0 (ADR 0019).
         auto* line = dynamic_cast<PlotLine*>(it->second.get());
         auto* scatter = line ? nullptr : dynamic_cast<PlotScatter*>(it->second.get());
-        if (!line && !scatter) throw std::invalid_argument("Node is not a plot-line or plot-scatter");
+        auto* item = line || scatter ? nullptr : dynamic_cast<PlotLineItem*>(it->second.get());
+        if (!line && !scatter && !item) throw std::invalid_argument("Node is not a plot-line, plot-scatter or plot-item-line");
         if (series < 0 || series >= (line ? line->SeriesCount() : 1)) throw std::invalid_argument("Series index out of range");
         if (count > 0 && !xy) throw std::invalid_argument("Plot points are null");
         if (line && replace) line->SetSeriesPoints(series, xy, count);
         else if (line) line->AppendSeriesPoints(series, xy, count);
-        else if (replace) scatter->SetPoints(xy, count);
-        else scatter->AppendPoints(xy, count);
+        else if (scatter && replace) scatter->SetPoints(xy, count);
+        else if (scatter) scatter->AppendPoints(xy, count);
+        else if (replace) item->SetPoints(xy, count);
+        else item->AppendPoints(xy, count);
         m_frameScheduler.Invalidate(xframes::FrameReason::Imperative);
         if (m_diagnosticsEnabled.load(std::memory_order_relaxed)) m_diagnosticsLastInternalOpMs[id] = DiagnosticsNowMs();
     }

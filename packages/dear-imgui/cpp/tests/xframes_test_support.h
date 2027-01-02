@@ -40,9 +40,9 @@ inline json Patch(int id, json props) { return {{"op", "patch"}, {"id", id}, {"p
 inline json Children(int id, std::vector<int> children) {
     return {{"op", "setChildren"}, {"parentId", id}, {"childrenIds", children}};
 }
-// Every plot kind, each drawn as one ImPlot plot.
+// Every plot kind, each drawn as one ImPlot plot; "plot" is the composite plot (xframes-core ADR 0019).
 inline constexpr const char* PlotTypes[] = {"plot-line", "plot-bar", "plot-scatter", "plot-histogram", "plot-heatmap",
-                                            "plot-pie-chart", "plot-candlestick"};
+                                            "plot-pie-chart", "plot-candlestick", "plot"};
 inline json TableProps() { return {{"columns", json::array({{{"fieldId", "v"}, {"heading", "Value"}, {"type", "number"}}})}}; }
 
 // Every structural assertion uses the production parser, dispatch, serialized
