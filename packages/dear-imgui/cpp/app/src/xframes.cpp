@@ -365,6 +365,8 @@ void XFrames::SetUpElementCreatorFunctions() {
     m_element_init_fn["plot"] = &makeWidget<Plot>;
     m_element_init_fn["plot-item-line"] = &makeWidget<PlotLineItem>;
     m_element_init_fn["plot-item-candles"] = &makeWidget<PlotCandlesItem>;
+    m_element_init_fn["plot-item-bars"] = &makeWidget<PlotBarsItem>;
+    m_element_init_fn["plot-item-horizontal-line"] = &makeWidget<PlotHorizontalLineItem>;
 
     m_element_init_fn["item-tooltip"] = &makeWidget<ItemTooltip>;
 
@@ -945,19 +947,23 @@ void XFrames::WritePlotPoints(const int id, const int series, const double* xy, 
         const std::lock_guard<std::mutex> lock(m_elements_mutex);
         const auto it = m_elements.find(id);
         if (it == m_elements.end()) throw std::invalid_argument("Unknown node or quarantined surface");
-        // A line plot has its series; a scatter plot and a line item have series 0 (ADR 0019).
+        // A line plot has its series; a scatter plot, a line item and a bars item have series 0 (ADR 0019).
         auto* line = dynamic_cast<PlotLine*>(it->second.get());
         auto* scatter = line ? nullptr : dynamic_cast<PlotScatter*>(it->second.get());
         auto* item = line || scatter ? nullptr : dynamic_cast<PlotLineItem*>(it->second.get());
-        if (!line && !scatter && !item) throw std::invalid_argument("Node is not a plot-line, plot-scatter or plot-item-line");
+        auto* bars = line || scatter || item ? nullptr : dynamic_cast<PlotBarsItem*>(it->second.get());
+        if (!line && !scatter && !item && !bars)
+            throw std::invalid_argument("Node is not a plot-line, plot-scatter, plot-item-line or plot-item-bars");
         if (series < 0 || series >= (line ? line->SeriesCount() : 1)) throw std::invalid_argument("Series index out of range");
         if (count > 0 && !xy) throw std::invalid_argument("Plot points are null");
         if (line && replace) line->SetSeriesPoints(series, xy, count);
         else if (line) line->AppendSeriesPoints(series, xy, count);
         else if (scatter && replace) scatter->SetPoints(xy, count);
         else if (scatter) scatter->AppendPoints(xy, count);
-        else if (replace) item->SetPoints(xy, count);
-        else item->AppendPoints(xy, count);
+        else if (item && replace) item->SetPoints(xy, count);
+        else if (item) item->AppendPoints(xy, count);
+        else if (replace) bars->SetPoints(xy, count);
+        else bars->AppendPoints(xy, count);
         m_frameScheduler.Invalidate(xframes::FrameReason::Imperative);
         if (m_diagnosticsEnabled.load(std::memory_order_relaxed)) m_diagnosticsLastInternalOpMs[id] = DiagnosticsNowMs();
     }

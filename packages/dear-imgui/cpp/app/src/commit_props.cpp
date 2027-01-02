@@ -106,7 +106,7 @@ void ValidateCommitProps(const std::string& type, const nlohmann::json& props, b
         if (!create || type != "node") throw CommitError("immutable_identity", "root is a node creation property");
     }
     // Guarded optional widget props retain their historical null/no-op behavior.
-    for (auto key : {"label", "text", "hint", "xAxisLabel", "yAxisLabel", "legendLabel", "shape", "overlay",
+    for (auto key : {"label", "text", "hint", "xAxisLabel", "yAxisLabel", "y2AxisLabel", "legendLabel", "shape", "overlay",
                      "itemId", "sliderType", "tileUrlTemplate", "attribution", "cachePath"})
         if (props.contains(key) && !props[key].is_null()) String(props, key);
     for (auto key : {"cull", "trackMouseClickEvents", "defaultChecked", "multiline", "password", "readOnly",
@@ -151,6 +151,11 @@ void ValidateCommitProps(const std::string& type, const nlohmann::json& props, b
         Int(props, "dataPointsLimit", 1); Int(props, "legendLocation", 0, 15);
         Int(props, "xAxisDecimalDigits", 0, 9); Int(props, "yAxisDecimalDigits", 0, 9);
         Int(props, "markerStyle", -1, 9); Int(props, "xAxisScale", 0, 4); Int(props, "yAxisScale", 0, 4);
+        // The second y axis (xframes-core #88): its scale and places, and the y axis an item names, 1 or 2.
+        Int(props, "y2AxisScale", 0, 4); Int(props, "y2AxisDecimalDigits", 0, 9); Int(props, "yAxis", 1, 2);
+        // A bar's width in x-axis units is positive; a horizontal line's value is a number.
+        if (props.contains("barWidth")) Check(Number(props["barWidth"]) && props["barWidth"].get<double>() > 0, "barWidth");
+        if (type == "plot-item-horizontal-line" && props.contains("value")) Check(Number(props["value"]), "value");
         Int(props, "colormap", 0, 15); Int(props, "bins", -4);
         if (props.contains("series") && !props["series"].is_null()) {
             const auto& series = props["series"];

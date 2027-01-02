@@ -26,7 +26,7 @@ The bounded [ubx-monitor UI update pacing slice](docs/engineering/ubx-monitor-st
 
 ## Phases 1–1.5 — Core Widget Hardening & Early Adopter Features (done)
 
-Table (sorting, filtering, typed cells, reordering, visibility, column flags, context menus), InputText, Plotting (bar, scatter, heatmap, histogram, pie; candles as an item of the composite plot), ProgressBar (fixed: Render now uses Yoga layout width instead of ImGui's fill-available), ColorIndicator, Tab close/reorder, ColorPicker.
+Table (sorting, filtering, typed cells, reordering, visibility, column flags, context menus), InputText, Plotting (bar, scatter, heatmap, histogram, pie; candles, bars and horizontal lines as items of the composite plot), ProgressBar (fixed: Render now uses Yoga layout width instead of ImGui's fill-available), ColorIndicator, Tab close/reorder, ColorPicker.
 
 ---
 

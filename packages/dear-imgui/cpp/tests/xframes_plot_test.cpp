@@ -92,16 +92,16 @@ TEST_F(XFramesQueueTest, PlotItemsAreDrawnInChildOrder) {
     EXPECT_LT(*second, *first) << "reordered, the second item is drawn first";
 }
 
-// A line item reports its label, marker, colour, point limit and points, as it was created and as it
-// is patched. Its points arrive through SetPlotPoints and AppendPlotPoints as series 0, its only series,
+// A line item reports its label, marker, colour, y axis, point limit and points, as it was created and as
+// it is patched. Its points arrive through SetPlotPoints and AppendPlotPoints as series 0, its only series,
 // and it keeps its newest dataPointsLimit of them, as a line plot's series does (ADR 0018).
 TEST_F(XFramesQueueTest, LinePlotItemReportsWhatItWasSent) {
     Publish({{0, {1}}, {1, {2}}, {2, {3, 4}}, {3, {}}, {4, {}}}, {Create(2, "plot"),
         Create(3, "plot-item-line", {{"label", "Trades"}, {"markerStyle", 2}, {"color", "#26c281"}, {"dataPointsLimit", 3}}),
         Create(4, "plot-item-line")});
     const auto state = [this](int id) { return Node(xf->GetDiagnosticsState(), id)["state"]; };
-    const auto expected = [](const char* label, int marker, json color, int limit, int count, json firstX, json lastX) {
-        return json{{"label", label}, {"markerStyle", marker}, {"color", color}, {"pointsLimit", limit},
+    const auto expected = [](const char* label, int marker, json color, int limit, int count, json firstX, json lastX, int yAxis = 1) {
+        return json{{"label", label}, {"markerStyle", marker}, {"color", color}, {"yAxis", yAxis}, {"pointsLimit", limit},
             {"pointCount", count}, {"firstX", firstX}, {"lastX", lastX}};
     };
     EXPECT_EQ(state(3), expected("Trades", 2, "#26c281ff", 3, 0, nullptr, nullptr));
@@ -116,14 +116,15 @@ TEST_F(XFramesQueueTest, LinePlotItemReportsWhatItWasSent) {
     xf->AppendPlotPoints(3, 0, nullptr, 0);
     EXPECT_EQ(state(3), expected("Trades", 2, "#26c281ff", 3, 3, 1, 3)) << "appending nothing changes nothing";
 
-    // A patch: a new label, no marker, the automatic colour and a lower limit, which keeps the newest.
+    // A patch: a new label, no marker, the automatic colour, the second y axis and a lower limit, which
+    // keeps the newest.
     Publish({{0, {1}}, {1, {2}}, {2, {3, 4}}, {3, {}}, {4, {}}},
-        {Patch(3, {{"label", "Price"}, {"markerStyle", -1}, {"color", nullptr}, {"dataPointsLimit", 2}})});
-    EXPECT_EQ(state(3), expected("Price", -1, nullptr, 2, 2, 2, 3));
+        {Patch(3, {{"label", "Price"}, {"markerStyle", -1}, {"color", nullptr}, {"yAxis", 2}, {"dataPointsLimit", 2}})});
+    EXPECT_EQ(state(3), expected("Price", -1, nullptr, 2, 2, 2, 3, 2));
     Publish({{0, {1}}, {1, {2}}, {2, {3, 4}}, {3, {}}, {4, {}}}, {Patch(3, {{"color", json::array({"#ff0000", 0.5})}})});
-    EXPECT_EQ(state(3), expected("Price", -1, "#ff000080", 2, 2, 2, 3)) << "a colour with its alpha";
+    EXPECT_EQ(state(3), expected("Price", -1, "#ff000080", 2, 2, 2, 3, 2)) << "a colour with its alpha";
     xf->SetPlotPoints(3, 0, nullptr, 0);
-    EXPECT_EQ(state(3), expected("Price", -1, "#ff000080", 2, 0, nullptr, nullptr)) << "setting nothing clears it";
+    EXPECT_EQ(state(3), expected("Price", -1, "#ff000080", 2, 0, nullptr, nullptr, 2)) << "setting nothing clears it";
 
     // An item has series 0 only; the plot takes no points, nor does a plot kind the entry points do not take.
     xy = Pairs(0, 1);
@@ -135,27 +136,32 @@ TEST_F(XFramesQueueTest, LinePlotItemReportsWhatItWasSent) {
     Frame();
 }
 
-// The composite plot reports its typed axes and its options, as it was created and as it is patched.
+// The composite plot reports its typed axes and its options, as it was created and as it is patched: the
+// second y axis's label, scale and decimal places among them, and whether an item uses that axis.
 TEST_F(XFramesQueueTest, CompositePlotReportsItsAxesAndOptions) {
     const auto state = [this] { return Node(xf->GetDiagnosticsState(), 2)["state"]; };
     const auto expected = [](const char* x, const char* y, bool fit, bool legend, int location, int xScale, int yScale,
-                             int xDigits, int yDigits, bool crosshair) {
+                             int xDigits, int yDigits, bool crosshair, const char* y2 = "", int y2Scale = 0, int y2Digits = 0) {
         return json{{"xAxisLabel", x}, {"yAxisLabel", y}, {"axisAutoFit", fit}, {"showLegend", legend},
             {"legendLocation", location}, {"xAxisScale", xScale}, {"yAxisScale", yScale},
-            {"xAxisDecimalDigits", xDigits}, {"yAxisDecimalDigits", yDigits}, {"crosshair", crosshair}, {"itemCount", 0}};
+            {"xAxisDecimalDigits", xDigits}, {"yAxisDecimalDigits", yDigits}, {"crosshair", crosshair},
+            {"y2AxisLabel", y2}, {"y2AxisScale", y2Scale}, {"y2AxisDecimalDigits", y2Digits}, {"y2AxisShown", false},
+            {"itemCount", 0}};
     };
     Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "plot")});
     EXPECT_EQ(state(), expected("", "", false, false, 5, 0, 0, 0, 0, false)) << "a plot given nothing";
     Publish({{0, {1}}, {1, {}}});
     const json props = {{"xAxisLabel", "Time"}, {"yAxisLabel", "Price"}, {"axisAutoFit", true}, {"showLegend", true},
         {"legendLocation", 9}, {"xAxisScale", 1}, {"yAxisScale", 2}, {"xAxisDecimalDigits", 0}, {"yAxisDecimalDigits", 2},
-        {"crosshair", true}};
+        {"crosshair", true}, {"y2AxisLabel", "BTC"}, {"y2AxisScale", 2}, {"y2AxisDecimalDigits", 3}};
     Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "plot", props)});
-    EXPECT_EQ(state(), expected("Time", "Price", true, true, 9, 1, 2, 0, 2, true));
+    EXPECT_EQ(state(), expected("Time", "Price", true, true, 9, 1, 2, 0, 2, true, "BTC", 2, 3));
     Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Patch(2, {{"xAxisLabel", ""}, {"axisAutoFit", false}, {"showLegend", false},
         {"legendLocation", 5}, {"xAxisScale", 0}, {"yAxisScale", 3}, {"xAxisDecimalDigits", 4}, {"yAxisDecimalDigits", 0},
-        {"crosshair", false}})});
-    EXPECT_EQ(state(), expected("", "Price", false, false, 5, 0, 3, 4, 0, false));
+        {"crosshair", false}, {"y2AxisLabel", ""}, {"y2AxisScale", 0}, {"y2AxisDecimalDigits", 1}})});
+    EXPECT_EQ(state(), expected("", "Price", false, false, 5, 0, 3, 4, 0, false, "", 0, 1));
+    for (const json& refused : {json{{"y2AxisScale", 5}}, json{{"y2AxisDecimalDigits", 10}}, json{{"y2AxisLabel", 1}}})
+        Reject(Wire({{0, {1}}, {1, {2}}, {2, {}}}, {Patch(2, refused)}), "invalid_props");
     Frame();
 }
 
@@ -216,7 +222,7 @@ TEST_F(XFramesQueueTest, CandlesItemReportsWhatItWasSent) {
     const auto props = [&](int id) {
         const auto s = state(id);
         return json{{"label", s.at("label")}, {"risingColor", s.at("risingColor")}, {"fallingColor", s.at("fallingColor")},
-            {"showTooltip", s.at("showTooltip")}, {"rowsLimit", s.at("rowsLimit")}};
+            {"showTooltip", s.at("showTooltip")}, {"yAxis", s.at("yAxis")}, {"rowsLimit", s.at("rowsLimit")}};
     };
     const auto rows = [&](int id) {
         const auto s = state(id);
@@ -227,9 +233,9 @@ TEST_F(XFramesQueueTest, CandlesItemReportsWhatItWasSent) {
     const auto reported = [&](int i) { const auto r = row(i); return json(std::vector<double>(r.begin(), r.end())); };
 
     EXPECT_EQ(props(3), (json{{"label", "BTC/USD"}, {"risingColor", "#26c281ff"}, {"fallingColor", "#f05050ff"},
-        {"showTooltip", false}, {"rowsLimit", 3}}));
+        {"showTooltip", false}, {"yAxis", 1}, {"rowsLimit", 3}}));
     EXPECT_EQ(props(4), (json{{"label", ""}, {"risingColor", "#00ff70ff"}, {"fallingColor", "#da0d4fff"},
-        {"showTooltip", true}, {"rowsLimit", 6000}})) << "an item given nothing";
+        {"showTooltip", true}, {"yAxis", 1}, {"rowsLimit", 6000}})) << "an item given nothing";
     EXPECT_EQ(rows(3), expectedRows(0, nullptr, nullptr));
 
     auto flat = Flat({row(0), row(1)});
@@ -239,11 +245,13 @@ TEST_F(XFramesQueueTest, CandlesItemReportsWhatItWasSent) {
     xf->SetCandles(3, flat.data(), 5);
     EXPECT_EQ(rows(3), expectedRows(3, reported(2), reported(4))) << "rows set whole keep the newest under the limit";
 
-    // A patch: a new label, colours with their alpha, the tooltip on and a lower limit, which keeps the newest.
+    // A patch: a new label, colours with their alpha, the tooltip on, the second y axis and a lower limit,
+    // which keeps the newest.
     Publish({{0, {1}}, {1, {2}}, {2, {3, 4, 5}}, {3, {}}, {4, {}}, {5, {}}}, {Patch(3, {{"label", "Price"},
-        {"risingColor", json::array({"#0000ff", 0.5})}, {"fallingColor", "red"}, {"showTooltip", true}, {"dataPointsLimit", 2}})});
+        {"risingColor", json::array({"#0000ff", 0.5})}, {"fallingColor", "red"}, {"showTooltip", true}, {"yAxis", 2},
+        {"dataPointsLimit", 2}})});
     EXPECT_EQ(props(3), (json{{"label", "Price"}, {"risingColor", "#0000ff80"}, {"fallingColor", "#ff0000ff"},
-        {"showTooltip", true}, {"rowsLimit", 2}}));
+        {"showTooltip", true}, {"yAxis", 2}, {"rowsLimit", 2}}));
     EXPECT_EQ(rows(3), expectedRows(2, reported(3), reported(4)));
     Publish({{0, {1}}, {1, {2}}, {2, {3, 4, 5}}, {3, {}}, {4, {}}, {5, {}}}, {Patch(3, {{"dataPointsLimit", 5}})});
     EXPECT_EQ(rows(3), expectedRows(2, reported(3), reported(4))) << "a higher limit brings back nothing";
@@ -379,4 +387,200 @@ TEST_F(XFramesQueueTest, CandlesAreFittedOnlyOnThePlotsFirstFrameWithoutAxisAuto
     EXPECT_EQ(plot->Axes[ImAxis_X1].Range.Min, x.Min);
     EXPECT_EQ(plot->Axes[ImAxis_X1].Range.Max, x.Max);
     EXPECT_EQ(plot->Axes[ImAxis_Y1].Range.Max, y.Max);
+}
+
+// The bars item, the horizontal line item and the second y axis (xframes-core #88, ADR 0019).
+namespace {
+// The extent, in pixels, of what the last frame drew in `colour`: across the x axis, or down the y axis
+// with `vertical`; none when nothing was.
+std::optional<std::pair<float, float>> DrawnSpan(ImU32 colour, bool vertical = false) {
+    std::optional<std::pair<float, float>> span;
+    for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+        for (const ImDrawVert& vertex : list->VtxBuffer) {
+            if (vertex.col != colour) continue;
+            const float at = vertical ? vertex.pos.y : vertex.pos.x;
+            span = span ? std::pair{std::min(span->first, at), std::max(span->second, at)} : std::pair{at, at};
+        }
+    return span;
+}
+}
+
+// A bars item reports its label, colour, width, y axis, point limit and points, as it was created and as
+// it is patched. Its points arrive through SetPlotPoints and AppendPlotPoints as series 0, its only series,
+// and it keeps its newest dataPointsLimit of them, as a line item does. A width that is not a positive
+// number, and a y axis other than the first or the second, are refused.
+TEST_F(XFramesQueueTest, BarsItemReportsWhatItWasSent) {
+    const Edges edges = {{0, {1}}, {1, {2}}, {2, {3, 4}}, {3, {}}, {4, {}}};
+    Publish(edges, {Create(2, "plot"),
+        Create(3, "plot-item-bars", {{"label", "Volume"}, {"color", "#26c281"}, {"barWidth", 2.5}, {"yAxis", 2}, {"dataPointsLimit", 3}}),
+        Create(4, "plot-item-bars")});
+    const auto state = [this](int id) { return Node(xf->GetDiagnosticsState(), id)["state"]; };
+    const auto expected = [](const char* label, json color, double width, int yAxis, int limit, int count, json firstX, json lastX) {
+        return json{{"label", label}, {"color", color}, {"barWidth", width}, {"yAxis", yAxis}, {"pointsLimit", limit},
+            {"pointCount", count}, {"firstX", firstX}, {"lastX", lastX}};
+    };
+    EXPECT_EQ(state(3), expected("Volume", "#26c281ff", 2.5, 2, 3, 0, nullptr, nullptr));
+    EXPECT_EQ(state(4), expected("", nullptr, 0.67, 1, 6000, 0, nullptr, nullptr)) << "an item given nothing";
+
+    auto xy = Pairs(0, 2);
+    xf->SetPlotPoints(3, 0, xy.data(), 2);
+    EXPECT_EQ(state(3), expected("Volume", "#26c281ff", 2.5, 2, 3, 2, 0, 1));
+    xy = Pairs(2, 2);
+    xf->AppendPlotPoints(3, 0, xy.data(), 2);
+    EXPECT_EQ(state(3), expected("Volume", "#26c281ff", 2.5, 2, 3, 3, 1, 3)) << "passing the limit drops the oldest";
+
+    // A patch: a new label, the automatic colour, a wider bar, the first y axis and a lower limit, which
+    // keeps the newest.
+    Publish(edges, {Patch(3, {{"label", "Size"}, {"color", nullptr}, {"barWidth", 60}, {"yAxis", 1}, {"dataPointsLimit", 2}})});
+    EXPECT_EQ(state(3), expected("Size", nullptr, 60, 1, 2, 2, 2, 3));
+    xf->SetPlotPoints(3, 0, nullptr, 0);
+    EXPECT_EQ(state(3), expected("Size", nullptr, 60, 1, 2, 0, nullptr, nullptr)) << "setting nothing clears it";
+
+    // An item has series 0 only.
+    xy = Pairs(0, 1);
+    EXPECT_THROW(xf->SetPlotPoints(3, 1, xy.data(), 1), std::invalid_argument);
+    EXPECT_THROW(xf->AppendPlotPoints(3, -1, xy.data(), 1), std::invalid_argument);
+    EXPECT_THROW(xf->AppendPlotPoints(3, 0, nullptr, 1), std::invalid_argument);
+    EXPECT_EQ(state(3)["pointCount"], 0);
+
+    for (const json& refused : {json{{"barWidth", 0}}, json{{"barWidth", -1.5}}, json{{"barWidth", "wide"}}, json{{"barWidth", nullptr}},
+             json{{"yAxis", 0}}, json{{"yAxis", 3}}, json{{"yAxis", 1.5}}})
+        Reject(Wire(edges, {Patch(3, refused)}), "invalid_props");
+    Frame();
+}
+
+// A bar is as wide as its width in x-axis units, centred on its x, so bars show on a time axis, where a
+// unit is a second: bars at five-second intervals, 4 wide, span 4 seconds each, and 1 wide span one.
+TEST_F(XFramesQueueTest, BarWidthIsInXAxisUnitsOnATimeAxis) {
+    const double t0 = 1767225600;  // 2026-01-01 00:00:00 UTC
+    const ImU32 teal = IM_COL32(38, 194, 129, 255);
+    const Edges edges = {{0, {1}}, {1, {2}}, {2, {3}}, {3, {}}};
+    Publish(edges, {Create(2, "plot", {{"axisAutoFit", true}, {"xAxisScale", 1}, {"style", {{"width", 600}, {"height", 400}}}}),
+        Create(3, "plot-item-bars", {{"color", "#26c281"}})});
+    const std::vector<double> xy = {t0, 10, t0 + 5, 30, t0 + 10, 20};
+    xf->SetPlotPoints(3, 0, xy.data(), 3);
+    const auto frames = [this](int count) {
+        for (int i = 0; i < count; ++i) { xf->m_frameScheduler.Invalidate(xframes::FrameReason::Imperative); Frame(); }
+    };
+    for (const double width : {4.0, 1.0}) {
+        SCOPED_TRACE(width);
+        Publish(edges, {Patch(3, {{"barWidth", width}})});
+        frames(2);
+        const ImPlotPlot* plot = OnlyPlot();
+        ASSERT_NE(plot, nullptr);
+        const ImPlotAxis& x = plot->Axes[ImAxis_X1];
+        ASSERT_EQ(x.Scale, ImPlotScale_Time);
+        const auto span = DrawnSpan(teal);
+        ASSERT_TRUE(span) << "the bars are drawn in their colour";
+        EXPECT_NEAR(span->first, x.PlotToPixels(t0 - width / 2), 1) << "the first bar's left edge";
+        EXPECT_NEAR(span->second, x.PlotToPixels(t0 + 10 + width / 2), 1) << "the last bar's right edge";
+        EXPECT_GT(x.PlotToPixels(t0 + width / 2) - x.PlotToPixels(t0 - width / 2), 10) << "a bar is wide enough to see";
+    }
+}
+
+// The plot shows its second y axis only while an item uses it, with that axis's label, scale and
+// decimal places, and draws each item against the y axis it names, fitted to it: volume bars in the
+// thousands on the second, a price line near 100 on the first, and a horizontal line at 500 on the
+// second, drawn where the second axis places 500.
+TEST_F(XFramesQueueTest, SecondYAxisIsShownOnlyWhenAnItemUsesIt) {
+    const ImU32 red = IM_COL32(255, 0, 0, 255);
+    const Edges edges = {{0, {1}}, {1, {2}}, {2, {3, 4, 5}}, {3, {}}, {4, {}}, {5, {}}};
+    Publish(edges, {Create(2, "plot", {{"axisAutoFit", true}, {"y2AxisLabel", "BTC"}, {"y2AxisDecimalDigits", 2},
+                                       {"style", {{"width", 600}, {"height", 400}}}}),
+        Create(3, "plot-item-bars", {{"barWidth", 0.5}}), Create(4, "plot-item-line"),
+        Create(5, "plot-item-horizontal-line", {{"value", 500}, {"color", "#ff0000"}})});
+    const std::vector<double> volume = {0, 1000, 1, 2000, 2, 1500}, price = {0, 100, 1, 104, 2, 102};
+    xf->SetPlotPoints(3, 0, volume.data(), 3);
+    xf->SetPlotPoints(4, 0, price.data(), 3);
+    const auto frames = [this](int count) {
+        for (int i = 0; i < count; ++i) { xf->m_frameScheduler.Invalidate(xframes::FrameReason::Imperative); Frame(); }
+    };
+    const auto shown = [this] { return Node(xf->GetDiagnosticsState(), 2)["state"].at("y2AxisShown"); };
+    frames(2);
+    const ImPlotPlot* plot = OnlyPlot();
+    ASSERT_NE(plot, nullptr);
+    EXPECT_FALSE(plot->Axes[ImAxis_Y2].Enabled) << "no item uses the second y axis";
+    EXPECT_EQ(shown(), false);
+    EXPECT_GE(plot->Axes[ImAxis_Y1].Range.Max, 2000) << "every item is on the first";
+
+    Publish(edges, {Patch(3, {{"yAxis", 2}}), Patch(5, {{"yAxis", 2}})});
+    frames(2);
+    const ImPlotAxis& y1 = plot->Axes[ImAxis_Y1];
+    const ImPlotAxis& y2 = plot->Axes[ImAxis_Y2];
+    EXPECT_TRUE(y2.Enabled) << "the bars and the horizontal line use the second y axis";
+    EXPECT_EQ(shown(), true);
+    EXPECT_TRUE(y2.HasLabel() && std::string(plot->GetAxisLabel(y2)) == "BTC") << "with its label";
+    EXPECT_TRUE(y1.Range.Min <= 100 && y1.Range.Max >= 104 && y1.Range.Max < 200) << "the price alone is on the first: "
+        << y1.Range.Min << ", " << y1.Range.Max;
+    EXPECT_TRUE(y2.Range.Min <= 0 && y2.Range.Max >= 2000) << "the volume is on the second: " << y2.Range.Min << ", " << y2.Range.Max;
+    const auto line = DrawnSpan(red, true);
+    ASSERT_TRUE(line) << "the horizontal line is drawn in its colour";
+    EXPECT_NEAR((line->first + line->second) / 2, y2.PlotToPixels(500), 2) << "at 500 on the second y axis";
+
+    Publish(edges, {Patch(2, {{"y2AxisScale", 2}})});
+    frames(2);
+    EXPECT_EQ(plot->Axes[ImAxis_Y2].Scale, ImPlotScale_Log10) << "with its scale";
+
+    Publish(edges, {Patch(3, {{"yAxis", 1}}), Patch(5, {{"yAxis", 1}})});
+    frames(2);
+    EXPECT_FALSE(plot->Axes[ImAxis_Y2].Enabled) << "no item uses it any more";
+    EXPECT_EQ(shown(), false);
+}
+
+// A horizontal line is drawn across the plot at its value, on its y axis, in its colour, and moves when
+// its value is patched; the plot fits its y axis to the value. At 150, above every point, the axis is
+// fitted to the line itself, which puts it on the edge of the plot area, where ImPlot's infinite line
+// would be culled: it is still drawn.
+TEST_F(XFramesQueueTest, HorizontalLineIsDrawnAtItsValue) {
+    const ImU32 red = IM_COL32(255, 0, 0, 255);
+    const Edges edges = {{0, {1}}, {1, {2}}, {2, {3, 4}}, {3, {}}, {4, {}}};
+    Publish(edges, {Create(2, "plot", {{"axisAutoFit", true}, {"style", {{"width", 600}, {"height", 400}}}}),
+        Create(3, "plot-item-line"), Create(4, "plot-item-horizontal-line", {{"value", 103}, {"color", "#ff0000"}})});
+    const std::vector<double> price = {0, 100, 1, 104, 2, 102};
+    xf->SetPlotPoints(3, 0, price.data(), 3);
+    const auto frames = [this](int count) {
+        for (int i = 0; i < count; ++i) { xf->m_frameScheduler.Invalidate(xframes::FrameReason::Imperative); Frame(); }
+    };
+    for (const double value : {103.0, 101.5, 150.0}) {
+        SCOPED_TRACE(value);
+        Publish(edges, {Patch(4, {{"value", value}})});
+        frames(2);
+        const ImPlotPlot* plot = OnlyPlot();
+        ASSERT_NE(plot, nullptr);
+        const ImPlotAxis& y = plot->Axes[ImAxis_Y1];
+        EXPECT_TRUE(y.Range.Min <= std::min(100.0, value) && y.Range.Max >= std::max(104.0, value)) << y.Range.Min << ", " << y.Range.Max;
+        const auto down = DrawnSpan(red, true), across = DrawnSpan(red);
+        ASSERT_TRUE(down && across) << "the line is drawn in its colour";
+        // Its stroke, on a pixel's centre and with its anti-aliased edges, is centred on the value's pixel.
+        EXPECT_NEAR((down->first + down->second) / 2, y.PlotToPixels(value), 1.5);
+        EXPECT_LE(down->second - down->first, 4) << "a thin line";
+        EXPECT_NEAR(across->first, plot->PlotRect.Min.x, 2) << "across the plot";
+        EXPECT_NEAR(across->second, plot->PlotRect.Max.x, 2);
+    }
+}
+
+// A horizontal line item reports its label, colour, value and y axis, as it was created and as it is
+// patched. It takes no points, and a value that is not a number is refused.
+TEST_F(XFramesQueueTest, HorizontalLineItemReportsWhatItWasSent) {
+    const Edges edges = {{0, {1}}, {1, {2}}, {2, {3, 4}}, {3, {}}, {4, {}}};
+    Publish(edges, {Create(2, "plot"),
+        Create(3, "plot-item-horizontal-line", {{"label", "Last"}, {"color", "#ffcc00"}, {"value", 101.25}, {"yAxis", 2}}),
+        Create(4, "plot-item-horizontal-line")});
+    const auto state = [this](int id) { return Node(xf->GetDiagnosticsState(), id)["state"]; };
+    const auto expected = [](const char* label, json color, double value, int yAxis) {
+        return json{{"label", label}, {"color", color}, {"value", value}, {"yAxis", yAxis}};
+    };
+    EXPECT_EQ(state(3), expected("Last", "#ffcc00ff", 101.25, 2));
+    EXPECT_EQ(state(4), expected("", nullptr, 0, 1)) << "an item given nothing";
+    Publish(edges, {Patch(3, {{"label", "Price"}, {"color", nullptr}, {"value", -3}, {"yAxis", 1}})});
+    EXPECT_EQ(state(3), expected("Price", nullptr, -3, 1));
+    Publish(edges, {Patch(3, {{"color", json::array({"#0000ff", 0.5})}, {"value", 99.5}})});
+    EXPECT_EQ(state(3), expected("Price", "#0000ff80", 99.5, 1)) << "a patched value and a colour with its alpha";
+
+    const auto xy = Pairs(0, 1);
+    EXPECT_THROW(xf->SetPlotPoints(3, 0, xy.data(), 1), std::invalid_argument) << "a horizontal line takes no points";
+    for (const json& refused : {json{{"value", "high"}}, json{{"value", nullptr}}, json{{"yAxis", 3}}})
+        Reject(Wire(edges, {Patch(3, refused)}), "invalid_props");
+    EXPECT_EQ(state(3), expected("Price", "#0000ff80", 99.5, 1));
+    Frame();
 }

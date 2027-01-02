@@ -137,7 +137,7 @@ bool IsCommitElementType(const std::string& type) {
         "node", "group", "child", "di-window", "separator", "collapsing-header", "tab-bar", "tab-item", "tree-node",
         "di-table", "virtual-table", "clipped-multi-line-text-renderer", "di-image", "map-view", "di-js-canvas", "di-lua-canvas",
         "di-janet-canvas", "plot-bar", "plot-heatmap", "plot-histogram", "plot-line", "plot-pie-chart", "plot-scatter",
-        "plot", "plot-item-line", "plot-item-candles", "item-tooltip", "color-indicator", "combo", "slider", "input-text", "multi-slider",
+        "plot", "plot-item-line", "plot-item-candles", "plot-item-bars", "plot-item-horizontal-line", "item-tooltip", "color-indicator", "combo", "slider", "input-text", "multi-slider",
         "checkbox", "color-picker", "di-button", "progress-bar", "separator-text", "bullet-text", "unformatted-text",
         "disabled-text", "text-wrap"};
     return types.contains(type);

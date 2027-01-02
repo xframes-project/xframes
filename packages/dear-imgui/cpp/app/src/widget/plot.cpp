@@ -18,6 +18,7 @@ json LastOrNull(const std::vector<double>& values) { return values.empty() ? jso
 }
 
 void PlotLineItem::ReadProps(const json& def) {
+    ReadYAxis(def);
     if (def.contains("label") && def["label"].is_string()) m_label = def["label"].get<std::string>();
     if (def.contains("markerStyle") && def["markerStyle"].is_number_integer()) m_markerStyle = def["markerStyle"].get<int>();
     // null is ImPlot's next automatic colour.
@@ -43,10 +44,85 @@ void PlotLineItem::Draw() {
 
 json PlotLineItem::GetDiagnosticsState() const {
     return {{"label", m_label}, {"markerStyle", m_markerStyle}, {"color", m_color ? json(IV4toHexRGBA(*m_color)) : json(nullptr)},
-        {"pointsLimit", m_dataPointsLimit}, {"pointCount", m_xs.size()}, {"firstX", FirstOrNull(m_xs)}, {"lastX", LastOrNull(m_xs)}};
+        {"yAxis", YAxisNumber()}, {"pointsLimit", m_dataPointsLimit}, {"pointCount", m_xs.size()}, {"firstX", FirstOrNull(m_xs)},
+        {"lastX", LastOrNull(m_xs)}};
+}
+
+void PlotBarsItem::ReadProps(const json& def) {
+    ReadYAxis(def);
+    if (def.contains("label") && def["label"].is_string()) m_label = def["label"].get<std::string>();
+    // null is ImPlot's next automatic colour.
+    if (def.contains("color")) m_color = def["color"].is_null() ? std::nullopt : extractColor(def["color"]);
+    if (def.contains("barWidth") && def["barWidth"].is_number()) m_barWidth = def["barWidth"].get<double>();
+    if (def.contains("dataPointsLimit") && def["dataPointsLimit"].is_number_integer()) {
+        m_dataPointsLimit = def["dataPointsLimit"].get<int>();
+        PlotWidget::KeepNewest(m_xs, m_dataPointsLimit);
+        PlotWidget::KeepNewest(m_ys, m_dataPointsLimit);
+    }
+}
+
+void PlotBarsItem::Patch(const json& widgetPatchDef, XFrames* view) {
+    Widget::Patch(widgetPatchDef, view);
+    ReadProps(widgetPatchDef);
+}
+
+void PlotBarsItem::Draw() {
+    if (m_xs.empty()) return;
+    // Filled and outlined in one colour, so only the fill is drawn.
+    if (m_color) {
+        ImPlot::SetNextFillStyle(*m_color);
+        ImPlot::SetNextLineStyle(*m_color);
+    }
+    // The width is in x-axis units: on a time axis, seconds.
+    ImPlot::PlotBars(m_label.c_str(), m_xs.data(), m_ys.data(), static_cast<int>(m_xs.size()), m_barWidth);
+}
+
+json PlotBarsItem::GetDiagnosticsState() const {
+    return {{"label", m_label}, {"color", m_color ? json(IV4toHexRGBA(*m_color)) : json(nullptr)}, {"barWidth", m_barWidth},
+        {"yAxis", YAxisNumber()}, {"pointsLimit", m_dataPointsLimit}, {"pointCount", m_xs.size()}, {"firstX", FirstOrNull(m_xs)},
+        {"lastX", LastOrNull(m_xs)}};
+}
+
+void PlotHorizontalLineItem::ReadProps(const json& def) {
+    ReadYAxis(def);
+    if (def.contains("label") && def["label"].is_string()) m_label = def["label"].get<std::string>();
+    // null is ImPlot's next automatic colour.
+    if (def.contains("color")) m_color = def["color"].is_null() ? std::nullopt : extractColor(def["color"]);
+    if (def.contains("value") && def["value"].is_number()) m_value = def["value"].get<double>();
+}
+
+void PlotHorizontalLineItem::Patch(const json& widgetPatchDef, XFrames* view) {
+    Widget::Patch(widgetPatchDef, view);
+    ReadProps(widgetPatchDef);
+}
+
+void PlotHorizontalLineItem::Draw() {
+    if (m_color) ImPlot::SetNextLineStyle(*m_color);
+    // Not ImPlot's infinite line, which culls a line lying on the edge of the plot area, as it does at the
+    // value its axis is fitted to, such as a last price that is the highest shown: drawn here instead, across
+    // the plot area at the value on the current y axis, and kept inside the area by half its weight.
+    if (!ImPlot::BeginItem(m_label.c_str(), ImPlotItemFlags_None, ImPlotCol_Line)) return;
+    if (ImPlot::FitThisFrame()) ImPlot::FitPointY(m_value);
+    const ImPlotNextItemData& style = ImPlot::GetItemData();
+    const ImRect& area = ImPlot::GetCurrentPlot()->PlotRect;
+    const float y = ImPlot::PlotToPixels(0, m_value).y;
+    // A pixel's leeway, for a value the axis was fitted to that maps a little outside the area.
+    if (style.RenderLine && y >= area.Min.y - 1 && y <= area.Max.y + 1) {
+        const float half = style.LineWeight / 2;
+        const float drawn = std::clamp(y, area.Min.y + half, std::max(area.Min.y + half, area.Max.y - half));
+        ImPlot::GetPlotDrawList()->AddLine(ImVec2(area.Min.x, drawn), ImVec2(area.Max.x, drawn),
+            ImGui::GetColorU32(style.Colors[ImPlotCol_Line]), style.LineWeight);
+    }
+    ImPlot::EndItem();
+}
+
+json PlotHorizontalLineItem::GetDiagnosticsState() const {
+    return {{"label", m_label}, {"color", m_color ? json(IV4toHexRGBA(*m_color)) : json(nullptr)}, {"value", m_value},
+        {"yAxis", YAxisNumber()}};
 }
 
 void PlotCandlesItem::ReadProps(const json& def) {
+    ReadYAxis(def);
     if (def.contains("label") && def["label"].is_string()) m_label = def["label"].get<std::string>();
     if (def.contains("risingColor"))
         if (const auto color = extractColor(def["risingColor"])) m_risingColor = *color;
@@ -156,7 +232,7 @@ void PlotCandlesItem::DrawTooltip(ImDrawList* drawList) {
 json PlotCandlesItem::GetDiagnosticsState() const {
     const auto row = [](const Row& r) { return json::array({r.time, r.open, r.high, r.low, r.close}); };
     return {{"label", m_label}, {"risingColor", IV4toHexRGBA(m_risingColor)}, {"fallingColor", IV4toHexRGBA(m_fallingColor)},
-        {"showTooltip", m_showTooltip}, {"rowsLimit", m_dataPointsLimit}, {"rowCount", m_rows.size()},
+        {"showTooltip", m_showTooltip}, {"yAxis", YAxisNumber()}, {"rowsLimit", m_dataPointsLimit}, {"rowCount", m_rows.size()},
         {"firstRow", m_rows.empty() ? json(nullptr) : row(m_rows.front())},
         {"lastRow", m_rows.empty() ? json(nullptr) : row(m_rows.back())}, {"width", m_width},
         {"tooltipText", m_tooltipText.empty() ? json(nullptr) : json(m_tooltipText)}};
@@ -175,6 +251,16 @@ void Plot::ReadProps(const json& def) {
     if (def.contains("yAxisDecimalDigits") && def["yAxisDecimalDigits"].is_number_integer())
         m_yAxisDecimalDigits = def["yAxisDecimalDigits"].get<int>();
     if (def.contains("crosshair") && def["crosshair"].is_boolean()) m_crosshair = def["crosshair"].get<bool>();
+    if (def.contains("y2AxisLabel") && def["y2AxisLabel"].is_string()) m_y2AxisLabel = def["y2AxisLabel"].get<std::string>();
+    if (def.contains("y2AxisScale") && def["y2AxisScale"].is_number_integer()) m_y2AxisScale = def["y2AxisScale"].get<int>();
+    if (def.contains("y2AxisDecimalDigits") && def["y2AxisDecimalDigits"].is_number_integer())
+        m_y2AxisDecimalDigits = def["y2AxisDecimalDigits"].get<int>();
+}
+
+bool Plot::UsesY2() const {
+    for (Element* child : ChildElements())
+        if (const auto* item = dynamic_cast<PlotItem*>(child); item && item->YAxis() == ImAxis_Y2) return true;
+    return false;
 }
 
 void Plot::Patch(const json& widgetPatchDef, XFrames* view) {
@@ -198,10 +284,19 @@ void Plot::RenderPlot(const ImVec2& size) {
         ImPlot::SetupAxisFormat(ImAxis_X1, PlotLine::axisValueFormatter, reinterpret_cast<void*>(static_cast<intptr_t>(m_xAxisDecimalDigits)));
     if (m_yAxisDecimalDigits > 0)
         ImPlot::SetupAxisFormat(ImAxis_Y1, PlotLine::axisValueFormatter, reinterpret_cast<void*>(static_cast<intptr_t>(m_yAxisDecimalDigits)));
-    // In child order, each under its node's ID: a later item is drawn in front of an earlier one.
+    // The second y axis, on the right and without grid lines, only while an item uses it.
+    if (UsesY2()) {
+        ImPlot::SetupAxis(ImAxis_Y2, m_y2AxisLabel.empty() ? nullptr : m_y2AxisLabel.c_str(), ImPlotAxisFlags_AuxDefault | fit);
+        ImPlot::SetupAxisScale(ImAxis_Y2, m_y2AxisScale);
+        if (m_y2AxisDecimalDigits > 0)
+            ImPlot::SetupAxisFormat(ImAxis_Y2, PlotLine::axisValueFormatter, reinterpret_cast<void*>(static_cast<intptr_t>(m_y2AxisDecimalDigits)));
+    }
+    // In child order, each under its node's ID and against its y axis: a later item is drawn in front of an
+    // earlier one.
     for (Element* child : ChildElements()) {
         auto* item = dynamic_cast<PlotItem*>(child);
         if (!item) continue;
+        ImPlot::SetAxes(ImAxis_X1, item->YAxis());
         ImGui::PushID(item->m_id);
         item->Draw();
         ImGui::PopID();
@@ -213,5 +308,6 @@ json Plot::GetDiagnosticsState() const {
     return {{"xAxisLabel", m_xAxisLabel}, {"yAxisLabel", m_yAxisLabel}, {"axisAutoFit", m_axisAutoFit}, {"showLegend", m_showLegend},
         {"legendLocation", m_legendLocation}, {"xAxisScale", m_xAxisScale}, {"yAxisScale", m_yAxisScale},
         {"xAxisDecimalDigits", m_xAxisDecimalDigits}, {"yAxisDecimalDigits", m_yAxisDecimalDigits}, {"crosshair", m_crosshair},
-        {"itemCount", ChildElements().size()}};
+        {"y2AxisLabel", m_y2AxisLabel}, {"y2AxisScale", m_y2AxisScale}, {"y2AxisDecimalDigits", m_y2AxisDecimalDigits},
+        {"y2AxisShown", UsesY2()}, {"itemCount", ChildElements().size()}};
 }
