@@ -248,10 +248,15 @@ json XFrames::BuildDiagnosticsStateUnlocked() {
         if (auto* table = dynamic_cast<VirtualTable*>(element.get())) record["state"] = table->GetDiagnosticsState();
         if (auto* input = dynamic_cast<InputText*>(element.get())) record["state"] = {{"value", input->m_value}};
         if (auto* table = dynamic_cast<Table*>(element.get())) {
+            // rowColors: each row's colour, in the table's order, as "#rrggbbaa", or null for none.
+            json rowColors = json::array();
+            for (const auto& row : table->m_data)
+                rowColors.push_back(row.color ? json(IV4toHexRGBA(*row.color)) : json(nullptr));
             record["state"] = {{"rowCount", table->m_data.size()}, {"columnCount", table->m_columns.size()},
                 {"filterDirty", table->m_filterDirty}, {"filteredCount", table->m_filteredIndices.size()},
-                {"firstRow", table->m_data.empty() ? json(nullptr) : json(table->m_data.front())},
-                {"lastRow", table->m_data.empty() ? json(nullptr) : json(table->m_data.back())}};
+                {"firstRow", table->m_data.empty() ? json(nullptr) : json(table->m_data.front().cells)},
+                {"lastRow", table->m_data.empty() ? json(nullptr) : json(table->m_data.back().cells)},
+                {"rowColors", rowColors}};
         }
         elements.push_back(std::move(record));
     }

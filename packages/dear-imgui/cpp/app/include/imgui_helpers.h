@@ -15,4 +15,17 @@ using WidgetColors = std::tuple<std::optional<StyleColors>, std::optional<StyleC
 
 ImDrawFlags cornersToDrawFlags(ImDrawFlags accumulator, std::string_view side);
 
+// While in scope, text is drawn in `color`, or in the current text colour when there is none: a
+// table row's colour around its cells (xframes-core #89).
+class ScopedTextColor {
+    bool m_pushed;
+public:
+    explicit ScopedTextColor(const std::optional<ImVec4>& color) : m_pushed(color.has_value()) {
+        if (m_pushed) ImGui::PushStyleColor(ImGuiCol_Text, *color);
+    }
+    ~ScopedTextColor() { if (m_pushed) ImGui::PopStyleColor(); }
+    ScopedTextColor(const ScopedTextColor&) = delete;
+    ScopedTextColor& operator=(const ScopedTextColor&) = delete;
+};
+
 #endif //IMGUI_HELPERS_H

@@ -1,7 +1,14 @@
 #include "styled_widget.h"
 #include "IconsFontAwesome6.h"
 
-using TableRow = std::unordered_map<std::string, std::string, StringHash, std::equal_to<>>;
+using TableCells = std::unordered_map<std::string, std::string, StringHash, std::equal_to<>>;
+
+// A row's cells by field ID, and the colour its text is drawn in; none draws it in the theme's
+// text colour (xframes-core #89).
+struct TableRow {
+    TableCells cells;
+    std::optional<ImVec4> color;
+};
 using TableData = std::vector<TableRow>;
 
 enum class ColumnType { String, Number, Boolean };
@@ -230,15 +237,15 @@ class Table final : public StyledWidget {
 
                 if (m_columns[i].type == ColumnType::Boolean) {
                     if (i < (int)m_boolFilterStates.size() && m_boolFilterStates[i] != 0) {
-                        auto it = row.find(m_columns[i].fieldId.value());
-                        if (it == row.end()) return false;
+                        auto it = row.cells.find(m_columns[i].fieldId.value());
+                        if (it == row.cells.end()) return false;
                         bool isTrue = (it->second == "true" || it->second == "1");
                         if (m_boolFilterStates[i] == 1 && !isTrue) return false;
                         if (m_boolFilterStates[i] == 2 && isTrue) return false;
                     }
                 } else if (i < (int)m_filters.size() && m_filters[i].IsActive()) {
-                    auto it = row.find(m_columns[i].fieldId.value());
-                    if (it == row.end()) return false;
+                    auto it = row.cells.find(m_columns[i].fieldId.value());
+                    if (it == row.cells.end()) return false;
                     char filterBuf[64];
                     const char* filterStr;
                     if (m_columns[i].type == ColumnType::Number) {

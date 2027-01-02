@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <climits>
+#include "color_helpers.h"
 #include "widget/virtual_table.h"
 #include "xframes.h"
 
@@ -29,7 +30,12 @@ void VirtualTable::Apply(const json& def) {
     if (def.contains("rows") && def["rows"].is_array()) {
         m_rows.clear();
         m_rows.reserve(def["rows"].size());
-        for (const auto& row : def["rows"]) m_rows.push_back(row.template get<std::vector<std::string>>());
+        for (const auto& row : def["rows"]) {
+            if (row.is_array()) { m_rows.push_back({row.template get<std::vector<std::string>>(), std::nullopt}); continue; }
+            Row colored{row.at("cells").template get<std::vector<std::string>>(), std::nullopt};
+            if (row.contains("color")) colored.color = extractColor(row.at("color"));
+            m_rows.push_back(std::move(colored));
+        }
     }
     if (def.contains("clipRows") && def["clipRows"].is_number_integer()) m_clipRows = std::max(1, def["clipRows"].template get<int>());
     if (def.contains("selectedRow") && def["selectedRow"].is_number_integer()) m_selectedRow = def["selectedRow"].template get<int>();
@@ -38,6 +44,14 @@ void VirtualTable::Apply(const json& def) {
         if (m_scrollToRow != row) m_pendingScroll = row;
         m_scrollToRow = row;
     }
+}
+
+json VirtualTable::GetDiagnosticsState() const {
+    json colors = json::array();
+    for (const auto& row : m_rows) colors.push_back(row.color ? json(IV4toHexRGBA(*row.color)) : json(nullptr));
+    return {{"rowCount", m_rowCount}, {"columnCount", m_columns.size()}, {"windowStart", m_windowStart},
+        {"windowRows", m_rows.size()}, {"firstVisible", m_firstVisible}, {"lastVisible", m_lastVisible},
+        {"selectedRow", m_selectedRow}, {"rowColors", colors}};
 }
 
 void VirtualTable::Patch(const json& widgetPatchDef, XFrames* view) {
@@ -94,6 +108,7 @@ void VirtualTable::Render(XFrames* view, const std::optional<ImRect>& viewport) 
                 ImGui::TableNextRow(ImGuiTableRowFlags_None, rowHeight);
                 const int index = row - m_windowStart;
                 const bool loaded = index >= 0 && index < static_cast<int>(m_rows.size());
+                const ScopedTextColor rowColor(loaded ? m_rows[index].color : std::nullopt);
                 for (int column = 0; column < columns; column++) {
                     ImGui::TableSetColumnIndex(column);
                     if (column == 0) {
@@ -108,8 +123,8 @@ void VirtualTable::Render(XFrames* view, const std::optional<ImRect>& viewport) 
                         }
                         ImGui::SameLine();
                     }
-                    if (loaded && column < static_cast<int>(m_rows[index].size())) {
-                        ImGui::TextUnformatted(m_rows[index][column].c_str());
+                    if (loaded && column < static_cast<int>(m_rows[index].cells.size())) {
+                        ImGui::TextUnformatted(m_rows[index].cells[column].c_str());
                     }
                 }
             }

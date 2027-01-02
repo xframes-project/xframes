@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include "color_helpers.h"
 #include "widget/table.h"
 #include "xframes.h"
 
@@ -52,10 +53,10 @@ void Table::Render(XFrames* view, const std::optional<ImRect>& viewport) {
                         m_filterDirty = true;
                         bool ascending = spec.SortDirection == ImGuiSortDirection_Ascending;
                         std::sort(m_data.begin(), m_data.end(), [&](const TableRow& a, const TableRow& b) {
-                            auto itA = a.find(fieldId);
-                            auto itB = b.find(fieldId);
-                            if (itA == a.end()) return false;
-                            if (itB == b.end()) return true;
+                            auto itA = a.cells.find(fieldId);
+                            auto itB = b.cells.find(fieldId);
+                            if (itA == a.cells.end()) return false;
+                            if (itB == b.cells.end()) return true;
                             if (colType == ColumnType::Number) {
                                 try {
                                     double numA = std::stod(itA->second);
@@ -97,6 +98,7 @@ void Table::Render(XFrames* view, const std::optional<ImRect>& viewport) {
                     for (int fi = clipper.DisplayStart; fi < clipper.DisplayEnd; fi++) {
                         int row = m_filteredIndices[fi];
                         ImGui::TableNextRow();
+                        const ScopedTextColor rowColor(m_data[row].color);
                         for (int i = 0; i < (int)numColumns; i++) {
                             ImGui::TableSetColumnIndex(i);
                             if (i == 0) {
@@ -115,8 +117,8 @@ void Table::Render(XFrames* view, const std::optional<ImRect>& viewport) {
                             }
                             if (m_columns[i].fieldId.has_value()) {
                                 auto& fieldId = m_columns[i].fieldId.value();
-                                auto cellIt = m_data[row].find(fieldId);
-                                if (cellIt != m_data[row].end()) {
+                                auto cellIt = m_data[row].cells.find(fieldId);
+                                if (cellIt != m_data[row].cells.end()) {
                                     RenderCell(cellIt->second, m_columns[i].type);
                                 }
                             }
@@ -129,6 +131,7 @@ void Table::Render(XFrames* view, const std::optional<ImRect>& viewport) {
                 while (clipper.Step()) {
                     for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++) {
                         ImGui::TableNextRow();
+                        const ScopedTextColor rowColor(m_data[row].color);
                         for (int i = 0; i < (int)numColumns; i++) {
                             ImGui::TableSetColumnIndex(i);
                             if (i == 0) {
@@ -147,8 +150,8 @@ void Table::Render(XFrames* view, const std::optional<ImRect>& viewport) {
                             }
                             if (m_columns[i].fieldId.has_value()) {
                                 auto& fieldId = m_columns[i].fieldId.value();
-                                auto cellIt = m_data[row].find(fieldId);
-                                if (cellIt != m_data[row].end()) {
+                                auto cellIt = m_data[row].cells.find(fieldId);
+                                if (cellIt != m_data[row].cells.end()) {
                                     RenderCell(cellIt->second, m_columns[i].type);
                                 }
                             }
@@ -213,10 +216,10 @@ void Table::Render(XFrames* view, const std::optional<ImRect>& viewport) {
                     m_filterDirty = true;
                     bool ascending = spec.SortDirection == ImGuiSortDirection_Ascending;
                     std::sort(m_data.begin(), m_data.end(), [&](const TableRow& a, const TableRow& b) {
-                        auto itA = a.find(fieldId);
-                        auto itB = b.find(fieldId);
-                        if (itA == a.end()) return false;
-                        if (itB == b.end()) return true;
+                        auto itA = a.cells.find(fieldId);
+                        auto itB = b.cells.find(fieldId);
+                        if (itA == a.cells.end()) return false;
+                        if (itB == b.cells.end()) return true;
                         if (colType == ColumnType::Number) {
                             try {
                                 double numA = std::stod(itA->second);
@@ -243,6 +246,7 @@ void Table::Render(XFrames* view, const std::optional<ImRect>& viewport) {
             if (m_filterable && !RowPassesAllFilters(dataRow)) continue;
 
             ImGui::TableNextRow();
+            const ScopedTextColor rowColor(dataRow.color);
             for (int i = 0; i < (int)numColumns; i++) {
                 ImGui::TableSetColumnIndex(i);
                 if (i == 0) {
@@ -262,8 +266,8 @@ void Table::Render(XFrames* view, const std::optional<ImRect>& viewport) {
                 if (m_columns[i].fieldId.has_value()) {
                     auto& fieldId = m_columns[i].fieldId.value();
 
-                    if (dataRow.contains(fieldId)) {
-                        RenderCell(dataRow[fieldId], m_columns[i].type);
+                    if (auto cellIt = dataRow.cells.find(fieldId); cellIt != dataRow.cells.end()) {
+                        RenderCell(cellIt->second, m_columns[i].type);
                     }
                 }
             }
@@ -379,6 +383,10 @@ YGSize Table::Measure(const YGNodeConstRef node, const float width, YGMeasureMod
     return size;
 };
 
+// A row is an object of its cells by field ID, or {"cells": {...}, "color": colour} for a row with a
+// text colour (xframes-core #89). A cell is a string, a number or a boolean, so a "cells" that is an
+// object is never a cell. The colour is read as extractColor reads one; a row whose colour is missing
+// or unreadable has none.
 TableData Table::parseTableData(const json& jsonTableData) {
     auto tableData = TableData();
 
@@ -386,18 +394,22 @@ TableData Table::parseTableData(const json& jsonTableData) {
         for (auto& [parsedItemKey, parsedRow] : jsonTableData.items()) {
             if (parsedRow.is_object()) {
                 auto row = TableRow();
+                const auto cellsIt = parsedRow.find("cells");
+                const bool withColor = cellsIt != parsedRow.end() && cellsIt->is_object();
+                const json& cells = withColor ? *cellsIt : parsedRow;
 
-                for (auto& [parsedRowFieldKey, parsedRowFieldValue] : parsedRow.items()) {
+                for (auto& [parsedRowFieldKey, parsedRowFieldValue] : cells.items()) {
                     if (parsedRowFieldValue.is_string()) {
-                        row[parsedRowFieldKey] = parsedRowFieldValue.template get<std::string>();
+                        row.cells[parsedRowFieldKey] = parsedRowFieldValue.template get<std::string>();
                     } else if (parsedRowFieldValue.is_number()) {
-                        row[parsedRowFieldKey] = std::to_string(parsedRowFieldValue.template get<double>());
+                        row.cells[parsedRowFieldKey] = std::to_string(parsedRowFieldValue.template get<double>());
                     } else if (parsedRowFieldValue.is_boolean()) {
-                        row[parsedRowFieldKey] = parsedRowFieldValue.template get<bool>() ? "true" : "false";
+                        row.cells[parsedRowFieldKey] = parsedRowFieldValue.template get<bool>() ? "true" : "false";
                     }
                 }
+                if (withColor && parsedRow.contains("color")) row.color = extractColor(parsedRow.at("color"));
 
-                tableData.push_back(row);
+                tableData.push_back(std::move(row));
             }
         }
     }

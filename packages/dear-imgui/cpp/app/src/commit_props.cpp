@@ -184,9 +184,13 @@ void ValidateCommitProps(const std::string& type, const nlohmann::json& props, b
         GuardedInt(props, "scrollToRow", 0); GuardedInt(props, "selectedRow", -1);
         if (props.contains("rows") && !props["rows"].is_null()) {
             Check(props["rows"].is_array(), "rows");
+            // A row is its cells, or {"cells": [...], "color": colour} (xframes-core #89).
             for (const auto& row : props["rows"]) {
-                Check(row.is_array(), "rows (arrays of strings)");
-                for (const auto& cell : row) Check(cell.is_string(), "rows (arrays of strings)");
+                const bool colored = row.is_object() && row.contains("cells");
+                const auto& cells = colored ? row["cells"] : row;
+                Check(cells.is_array(), "rows (arrays of strings, or objects of cells and a color)");
+                for (const auto& cell : cells) Check(cell.is_string(), "rows (arrays of strings, or objects of cells and a color)");
+                if (colored && row.contains("color")) Color(row["color"]);
             }
         }
     }

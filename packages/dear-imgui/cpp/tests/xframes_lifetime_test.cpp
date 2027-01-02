@@ -507,6 +507,81 @@ TEST_F(XFramesQueueTest, TableRenderAppliesNumericSortAndTypedFilters) {
     EXPECT_EQ(Node(xf->GetDiagnosticsFrame(), 2)["state"]["filteredCount"], 1);
 }
 
+// A row's text colour travels in the row (xframes-core #89): a row given as {cells, color} has one, a
+// row given as its cells alone has none. Both tables report each row's colour as "#rrggbbaa", or null
+// for none, and a table keeps a row's colour with it when it sorts its rows.
+TEST_F(XFramesQueueTest, TablesReportEachRowsColour) {
+    const json half = json::array({"#00ff00", 0.5});
+    Publish({{0, {1}}, {1, {2, 3}}, {2, {}}, {3, {}}}, {
+        Create(2, "di-table", {{"columns", json::array({{{"fieldId", "name"}, {"heading", "Name"}}})}}),
+        Create(3, "virtual-table", {{"columns", json::array({{{"heading", "Name"}}})}, {"rowCount", 3},
+            {"rows", json::array({json{{"cells", json::array({"a"})}, {"color", "#ff000080"}}, json::array({"b"}),
+                                  json{{"cells", json::array({"c"})}, {"color", half}}})}})});
+    Internal(2, {{"op", "setData"}, {"data", json::array({json{{"name", "c"}},
+        json{{"cells", {{"name", "b"}}}, {"color", half}}, json{{"cells", {{"name", "a"}}}, {"color", "#ff000080"}}})}});
+    auto table = Node(xf->GetDiagnosticsState(), 2)["state"];
+    EXPECT_EQ(table.value("rowColors", json()), json::array({nullptr, "#00ff0080", "#ff000080"}));
+    EXPECT_EQ(table.value("lastRow", json()), json({{"name", "a"}})) << "a row's cells are its cells, not its colour";
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 3)["state"].value("rowColors", json()),
+        json::array({"#ff000080", nullptr, "#00ff0080"}));
+    Frame(); // the table sorts its rows by its first column on its first frame
+    table = Node(xf->GetDiagnosticsState(), 2)["state"];
+    EXPECT_EQ(table.value("firstRow", json()), json({{"name", "a"}}));
+    EXPECT_EQ(table.value("rowColors", json()), json::array({"#ff000080", "#00ff0080", nullptr}));
+    Internal(2, {{"op", "appendData"}, {"data", json::array({json{{"cells", {{"name", "d"}}}, {"color", "#00f"}}})}});
+    EXPECT_EQ(Node(xf->GetDiagnosticsState(), 2)["state"].value("rowColors", json()),
+        json::array({"#ff000080", "#00ff0080", nullptr, "#0000ffff"}));
+}
+
+// The top and bottom of what the last frame drew in a colour; nullopt if it drew nothing in it.
+static std::optional<std::pair<float, float>> DrawnIn(ImU32 colour) {
+    std::optional<std::pair<float, float>> extent;
+    for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+        for (const ImDrawVert& vertex : list->VtxBuffer) {
+            if (vertex.col != colour) continue;
+            if (!extent) extent = {vertex.pos.y, vertex.pos.y};
+            extent->first = std::min(extent->first, vertex.pos.y);
+            extent->second = std::max(extent->second, vertex.pos.y);
+        }
+    return extent;
+}
+
+// A coloured row above an uncoloured one: the first row's text is drawn in its colour and nothing in
+// its band is drawn in the theme's text colour; the second row's text, below it, is (#89).
+static void ExpectFirstRowInRedSecondInTheme() {
+    const auto red = DrawnIn(IM_COL32(255, 0, 0, 255));
+    ASSERT_TRUE(red) << "nothing was drawn in the coloured row's colour";
+    const ImU32 theme = ImGui::GetColorU32(ImGuiCol_Text);
+    bool inBand = false, below = false;
+    for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+        for (const ImDrawVert& vertex : list->VtxBuffer) {
+            if (vertex.col != theme) continue;
+            if (vertex.pos.y >= red->first && vertex.pos.y <= red->second) inBand = true;
+            if (vertex.pos.y > red->second) below = true;
+        }
+    EXPECT_FALSE(inBand) << "the coloured row is also drawn in the theme's text colour";
+    EXPECT_TRUE(below) << "the uncoloured row is not drawn in the theme's text colour";
+}
+
+TEST_F(XFramesQueueTest, TableDrawsEachRowInItsColour) {
+    Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "di-table", {{"style", {{"width", 300}, {"height", 200}}},
+        {"columns", json::array({{{"fieldId", "name"}, {"heading", "Name"}}, {{"fieldId", "side"}, {"heading", "Side"}}})}})});
+    Internal(2, {{"op", "setData"}, {"data", json::array({json{{"cells", {{"name", "a"}, {"side", "Ask"}}}, {"color", "#ff0000"}},
+        json{{"name", "b"}, {"side", "Bid"}}})}});
+    Frame();
+    Frame();
+    ExpectFirstRowInRedSecondInTheme();
+}
+
+TEST_F(XFramesQueueTest, VirtualTableDrawsEachRowInItsColour) {
+    Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "virtual-table", {{"style", {{"width", 300}, {"height", 200}}},
+        {"columns", json::array({{{"heading", "Name"}}, {{"heading", "Side"}}})}, {"rowCount", 2},
+        {"rows", json::array({json{{"cells", json::array({"a", "Ask"})}, {"color", "#ff0000"}}, json::array({"b", "Bid"})})}})});
+    Frame();
+    Frame();
+    ExpectFirstRowInRedSecondInTheme();
+}
+
 TEST_F(XFramesQueueTest, MapCompletionAfterCaptureRemainsPendingAndDispatchesOutsideTreeLocks) {
     Publish({{0, {1}}, {1, {2}}, {2, {}}}, {Create(2, "map-view")});
     Frame();
